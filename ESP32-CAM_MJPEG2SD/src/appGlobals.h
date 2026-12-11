@@ -26,7 +26,7 @@
 #include "camera_pins.h"
 
 #define APP_VER "10.10.4"
-#define CFG_VER 43 // to determine if newer data files need to be loaded
+#define CFG_VER 44 // to determine if newer data files need to be loaded
 
 #if INCLUDE_DRONE // camDrone.cpp, opticalFlow.cpp, usbDS4.cpp
 //// #define ESPNOW_RECEIVER  // comment out to use USB DS4 on MJPEG2SD device for testing rather than via ESP-NOW
