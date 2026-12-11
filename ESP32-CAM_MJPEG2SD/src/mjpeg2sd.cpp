@@ -19,17 +19,20 @@ uint8_t irMode = 2;      // IR-LED: 0 = aus, 1 = dauerhaft an, 2 = nur bei Nacht
 static bool irReady = false;
 uint8_t bwMode = 2;      // Black/white: 0 = off (colour), 1 = always, 2 = only at night (night detection)
 
-// Reduce an RGB565 frame to 8 bit luma in place (same byte order handling as fmt2jpg: high byte first).
-// The write index is always <= the read index, so the frame buffer can be reused without a copy.
-static void rgb565ToGray(uint8_t* buf, size_t pixels) {
-  const uint8_t* src = buf;
+// Convert an RGB565 frame to a neutral grey RGB888 frame (R = G = B = luma), same byte order handling as fmt2jpg
+// (high byte first). A grey RGB888 frame is encoded as a normal 3 component JPEG with flat chroma, because the
+// JPEG decoder used by motion detection cannot read single component (grayscale) JPEGs.
+static void rgb565ToGreyRgb888(const uint8_t* src, uint8_t* dst, size_t pixels) {
   for (size_t i = 0; i < pixels; i++) {
     uint8_t hb = *src++;
     uint8_t lb = *src++;
     uint16_t r = hb & 0xF8;
     uint16_t g = ((hb & 0x07) << 5) | ((lb & 0xE0) >> 3);
     uint16_t b = (lb & 0x1F) << 3;
-    buf[i] = (uint8_t)((77 * r + 150 * g + 29 * b) >> 8);
+    uint8_t y = (uint8_t)((77 * r + 150 * g + 29 * b) >> 8);
+    *dst++ = y;
+    *dst++ = y;
+    *dst++ = y;
   }
 }
 
@@ -53,12 +56,26 @@ static camera_fb_t* camGet() {
   size_t len = 0;
   bool ok = false;
   if (out != NULL) {
-    if (raw->format == PIXFORMAT_RGB565 && (bwMode == 1 || (bwMode == 2 && nightTime))) {
-      // black/white: luma only, encoded as grayscale JPEG (less noise, faster, smaller)
+    static SemaphoreHandle_t bwLock = xSemaphoreCreateMutex();
+    static uint8_t* bwBuf = NULL;   // grey RGB888 work frame, reused
+    static size_t bwBufSize = 0;
+    bool useBw = raw->format == PIXFORMAT_RGB565 && (bwMode == 1 || (bwMode == 2 && nightTime));
+    if (useBw) {
+      // black/white: neutral grey frame, so no colour noise or false colours under IR light
+      xSemaphoreTake(bwLock, portMAX_DELAY);
       size_t pixels = (size_t)raw->width * raw->height;
-      rgb565ToGray(raw->buf, pixels);
-      ok = fmt2jpg(raw->buf, pixels, raw->width, raw->height, PIXFORMAT_GRAYSCALE, GC_JPEG_QUALITY, &jpg, &len);
-    } else ok = fmt2jpg(raw->buf, raw->len, raw->width, raw->height, raw->format, GC_JPEG_QUALITY, &jpg, &len);
+      if (bwBuf == NULL || bwBufSize != pixels * 3) {
+        free(bwBuf);
+        bwBufSize = pixels * 3;
+        bwBuf = (uint8_t*)ps_malloc(bwBufSize);
+      }
+      if (bwBuf != NULL) {
+        rgb565ToGreyRgb888(raw->buf, bwBuf, pixels);
+        ok = fmt2jpg(bwBuf, bwBufSize, raw->width, raw->height, PIXFORMAT_RGB888, GC_JPEG_QUALITY, &jpg, &len);
+      } else useBw = false; // no memory: encode in colour
+      xSemaphoreGive(bwLock);
+    }
+    if (!useBw) ok = fmt2jpg(raw->buf, raw->len, raw->width, raw->height, raw->format, GC_JPEG_QUALITY, &jpg, &len);
   }
   if (ok) {
     *out = *raw;
