@@ -38,7 +38,8 @@ Arduino-ESP32 core 4.0.0. In `ESP32-CAM_MJPEG2SD.h` the define `CAMERA_MODEL_DFR
 * **VGA or XGA selectable.** The resolution is fixed at camera start, so changing it requires a restart. If XGA fails, the camera falls back to VGA.
 * The IR LED is only switched on when night is detected.
 * **Black/white at night:** new setting `bwMode` (Off / Always / Night only, default Night only). When active, the frame is reduced to luma and encoded as a neutral grey JPEG. This removes colour noise and false colours under IR light. It is deliberately a normal 3-component JPEG, because the decoder used by motion detection cannot read single-component (grayscale) JPEGs. Uses the existing night detection (Night Switch).
-* **Night enhancement** (`nightEnh`): applies to the black/white image. *Auto levels* stretches the used brightness range and lifts mid tones, *Levels + denoise* additionally averages static image areas over several frames (motion adaptive, moving objects are not smeared). Black/white and Night enhancement are set in the Camera Control panel next to Resolution.
+* **Night enhancement** (`nightEnh`): applies to the black/white image. *Auto levels* stretches the used brightness range and lifts mid tones, *Levels + denoise* additionally averages static image areas over several frames (motion adaptive, moving objects are not smeared). Black/white, Night enhancement and Night FPS limit are set in the Camera Control panel next to Resolution.
+* **Night FPS limit** (`nightFPS`, default 4, 0 = off): while night is detected the frame rate is limited to this value (only if it is lower than the configured FPS) and restored by day. Gives the capture task more time per frame and makes recordings smaller. AVI playback speed uses the actual recorded rate, as before.
 
 ### Audio
 * Microphone (PDM): DC blocker and diagnostic output.

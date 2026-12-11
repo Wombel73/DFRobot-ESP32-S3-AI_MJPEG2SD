@@ -560,6 +560,10 @@ bool updateAppStatus(const char* variable, const char* value, bool fromUser) {
     case murmur3_32("nightEnh"):
       nightEnh = intVal;
       break;
+    case murmur3_32("nightFPS"):
+      nightFPS = intVal;
+      nightFpsApply();
+      break;
     case murmur3_32("xclkMhz"):
       xclkMhz = intVal;
       break;
@@ -614,7 +618,8 @@ bool updateAppStatus(const char* variable, const char* value, bool fromUser) {
     }
     case murmur3_32("fps"):
       FPS = intVal;
-      if (playbackHandle != NULL) setFPS(FPS);
+      setFPS(FPS); // also records the requested value for the night FPS limit
+      if (playbackHandle != NULL) setFPS(intVal);
       break;
     
     // The following camera settings require a valid sensor pointer (s).
@@ -1448,6 +1453,7 @@ lampMode~0~3~S:Manual:Auto~How lamp activated
 irMode~2~3~S:Off:On:Night only~IR LED mode
 bwMode~2~98~~na
 nightEnh~1~98~~na
+nightFPS~4~98~~na
 SVactive~0~3~C~Enable servo use
 pirPin~~3~N~Pin used for PIR
 lampPin~~3~N~Pin used for Lamp

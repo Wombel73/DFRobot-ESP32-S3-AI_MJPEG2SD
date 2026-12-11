@@ -759,6 +759,7 @@ static bool processFrame() {
       checkMotion(fb, false, true); // calculate light level only
     }
     irApply(); // IR-LED nach aktuellem Nachtstatus schalten
+    nightFpsApply(); // FPS-Limit bei Nacht
 #if INCLUDE_PERIPH
     if (pirUse && getPIRval()) {
       reasonMask |= 2; // Use bitwise OR to accumulate PIR motion trigger.
@@ -875,11 +876,27 @@ static void captureTask(void* parameter) {
   vTaskDelete(NULL);
 }
 
+uint8_t nightFPS = 4;   // FPS limit while night is detected, 0 = no limit
+static uint8_t reqFPS = 0; // FPS requested by user / frame size, FPS is the effective value
+
+void nightFpsApply() {
+  // limit FPS at night (more time per frame for processing, smaller recordings), restore by day
+  if (reqFPS == 0) return;
+  uint8_t want = (nightFPS > 0 && nightTime && nightFPS < reqFPS) ? nightFPS : reqFPS;
+  if (want != FPS) {
+    FPS = want;
+    FPSinterval = 1000 / FPS;
+    LOG_INF("FPS %u (%s)", FPS, nightTime ? "night limit" : "day");
+  }
+}
+
 uint8_t setFPS(uint8_t val) {
   // change or retrieve FPS value
   if (val) {
+    reqFPS = val;
     FPS = val;
     FPSinterval = 1000 / FPS;
+    nightFpsApply();
   }
   return FPS;
 }
