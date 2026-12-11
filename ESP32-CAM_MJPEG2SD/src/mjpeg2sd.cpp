@@ -19,21 +19,78 @@ uint8_t irMode = 2;      // IR-LED: 0 = aus, 1 = dauerhaft an, 2 = nur bei Nacht
 static bool irReady = false;
 uint8_t bwMode = 2;      // Black/white: 0 = off (colour), 1 = always, 2 = only at night (night detection)
 
+uint8_t nightEnh = 1;    // Night enhancement for black/white images: 0 = off, 1 = auto levels, 2 = auto levels + denoise
+
+// state for night enhancement, only used under bwLock in camGet()
+static uint8_t* prevGrey = NULL;   // temporally filtered luma of previous frame
+static size_t prevGreySize = 0;
+static bool prevGreyValid = false;
+static uint8_t greyLut[256];       // brightness curve derived from the previous frame
+static bool greyLutValid = false;
+static float lutLo = 0, lutHi = 255;
+static uint32_t greyHist[256];
+
+static void updateGreyLut() {
+  // auto levels: stretch the used brightness range (0.5% .. 99.5% of pixels) and lift mid tones (gamma 0.8)
+  uint32_t total = 0;
+  for (int i = 0; i < 256; i++) total += greyHist[i];
+  if (total == 0) return;
+  uint32_t lowCnt = total / 200, highCnt = total - total / 200, cum = 0;
+  int lo = 0, hi = 255;
+  bool gotLo = false;
+  for (int i = 0; i < 256; i++) {
+    cum += greyHist[i];
+    if (!gotLo && cum >= lowCnt) { lo = i; gotLo = true; }
+    if (cum >= highCnt) { hi = i; break; }
+  }
+  if (hi - lo < 64) hi = lo + 64; // do not amplify a nearly flat (noisy) image too much
+  // smooth over frames to avoid flicker
+  if (!greyLutValid) { lutLo = lo; lutHi = hi; }
+  else { lutLo += 0.1f * (lo - lutLo); lutHi += 0.1f * (hi - lutHi); }
+  float range = lutHi - lutLo;
+  if (range < 1.0f) range = 1.0f;
+  for (int i = 0; i < 256; i++) {
+    float v = (i - lutLo) / range;
+    if (v < 0) v = 0;
+    if (v > 1) v = 1;
+    greyLut[i] = (uint8_t)(255.0f * powf(v, 0.8f) + 0.5f);
+  }
+  greyLutValid = true;
+}
+
 // Convert an RGB565 frame to a neutral grey RGB888 frame (R = G = B = luma), same byte order handling as fmt2jpg
 // (high byte first). A grey RGB888 frame is encoded as a normal 3 component JPEG with flat chroma, because the
 // JPEG decoder used by motion detection cannot read single component (grayscale) JPEGs.
-static void rgb565ToGreyRgb888(const uint8_t* src, uint8_t* dst, size_t pixels) {
+// enh: 0 = plain luma, 1 = auto levels, 2 = auto levels + motion adaptive temporal denoise
+static void rgb565ToGreyRgb888(const uint8_t* src, uint8_t* dst, size_t pixels, uint8_t enh) {
+  bool denoise = (enh >= 2) && prevGrey != NULL;
+  bool useLut = (enh >= 1) && greyLutValid;
+  if (enh >= 1) memset(greyHist, 0, sizeof(greyHist));
   for (size_t i = 0; i < pixels; i++) {
     uint8_t hb = *src++;
     uint8_t lb = *src++;
     uint16_t r = hb & 0xF8;
     uint16_t g = ((hb & 0x07) << 5) | ((lb & 0xE0) >> 3);
     uint16_t b = (lb & 0x1F) << 3;
-    uint8_t y = (uint8_t)((77 * r + 150 * g + 29 * b) >> 8);
-    *dst++ = y;
-    *dst++ = y;
-    *dst++ = y;
+    int y = (77 * r + 150 * g + 29 * b) >> 8;
+    if (denoise) {
+      // static areas are averaged with the previous frame, moving areas keep the new frame
+      if (prevGreyValid) {
+        int pv = prevGrey[i];
+        int d = y > pv ? y - pv : pv - y;
+        int a = d < 16 ? 64 : (d >= 40 ? 256 : 64 + (d - 16) * 8); // 0.25 .. 1.0 (x256)
+        y = pv + (((y - pv) * a) >> 8);
+      }
+      prevGrey[i] = (uint8_t)y;
+    }
+    if (enh >= 1) greyHist[y]++;
+    uint8_t o = useLut ? greyLut[y] : (uint8_t)y;
+    *dst++ = o;
+    *dst++ = o;
+    *dst++ = o;
   }
+  if (denoise) prevGreyValid = true;
+  if (enh >= 1) updateGreyLut();
 }
 
 // IR-LED entsprechend irMode und Nachterkennung schalten
@@ -70,7 +127,16 @@ static camera_fb_t* camGet() {
         bwBuf = (uint8_t*)ps_malloc(bwBufSize);
       }
       if (bwBuf != NULL) {
-        rgb565ToGreyRgb888(raw->buf, bwBuf, pixels);
+        uint8_t enh = nightEnh;
+        if (enh >= 2 && (prevGrey == NULL || prevGreySize != pixels)) {
+          // (re)allocate temporal filter buffer, e.g. after resolution change
+          free(prevGrey);
+          prevGreySize = pixels;
+          prevGrey = (uint8_t*)ps_malloc(pixels);
+          prevGreyValid = false;
+        }
+        if (enh < 2) prevGreyValid = false; // restart temporal filter when switched on again
+        rgb565ToGreyRgb888(raw->buf, bwBuf, pixels, enh);
         ok = fmt2jpg(bwBuf, bwBufSize, raw->width, raw->height, PIXFORMAT_RGB888, GC_JPEG_QUALITY, &jpg, &len);
       } else useBw = false; // no memory: encode in colour
       xSemaphoreGive(bwLock);

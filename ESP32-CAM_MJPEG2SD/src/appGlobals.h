@@ -26,7 +26,7 @@
 #include "camera_pins.h"
 
 #define APP_VER "10.10.4"
-#define CFG_VER 44 // to determine if newer data files need to be loaded
+#define CFG_VER 45 // to determine if newer data files need to be loaded
 
 #if INCLUDE_DRONE // camDrone.cpp, opticalFlow.cpp, usbDS4.cpp
 //// #define ESPNOW_RECEIVER  // comment out to use USB DS4 on MJPEG2SD device for testing rather than via ESP-NOW
@@ -378,6 +378,7 @@ extern framesize_t maxFS;
 extern framesize_t camInitFS;
 extern uint8_t irMode; // IR LED: 0 = off, 1 = on, 2 = on at night
 extern uint8_t bwMode; // black/white image: 0 = off, 1 = always, 2 = at night
+extern uint8_t nightEnh; // night enhancement of b/w image: 0 = off, 1 = auto levels, 2 = auto levels + denoise
 void irApply();
 #endif
 

@@ -557,6 +557,9 @@ bool updateAppStatus(const char* variable, const char* value, bool fromUser) {
     case murmur3_32("bwMode"):
       bwMode = intVal;
       break;
+    case murmur3_32("nightEnh"):
+      nightEnh = intVal;
+      break;
     case murmur3_32("xclkMhz"):
       xclkMhz = intVal;
       break;
@@ -1443,7 +1446,8 @@ accelUse~0~3~C~Use I2C accelerometer for detection
 accelDeg~5~3~N~Min accelerometer degrees movement
 lampMode~0~3~S:Manual:Auto~How lamp activated
 irMode~2~3~S:Off:On:Night only~IR LED mode
-bwMode~2~3~S:Off:Always:Night only~Black/white image
+bwMode~2~98~~na
+nightEnh~1~98~~na
 SVactive~0~3~C~Enable servo use
 pirPin~~3~N~Pin used for PIR
 lampPin~~3~N~Pin used for Lamp
