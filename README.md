@@ -37,6 +37,7 @@ Arduino-ESP32 core 4.0.0. In `ESP32-CAM_MJPEG2SD.h` the define `CAMERA_MODEL_DFR
 * The GC2145 sensor does not deliver JPEG. The image arrives as RGB565 and is converted to JPEG in software (quality 55, larger stack for the capture task so the watchdog does not trigger).
 * **VGA or XGA selectable.** The resolution is fixed at camera start, so changing it requires a restart. If XGA fails, the camera falls back to VGA.
 * The IR LED is only switched on when night is detected.
+* **Black/white at night:** new setting `bwMode` (Off / Always / Night only, default Night only). When active, the frame is reduced to luma and encoded as a grayscale JPEG. This removes colour noise and false colours under IR light, and makes encoding faster and files smaller. Uses the existing night detection (Night Switch).
 
 ### Audio
 * Microphone (PDM): DC blocker and diagnostic output.

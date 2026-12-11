@@ -377,6 +377,7 @@ extern uint8_t vidStreams;
 extern framesize_t maxFS;
 extern framesize_t camInitFS;
 extern uint8_t irMode; // IR LED: 0 = off, 1 = on, 2 = on at night
+extern uint8_t bwMode; // black/white image: 0 = off, 1 = always, 2 = at night
 void irApply();
 #endif
 

@@ -17,6 +17,21 @@
 framesize_t camInitFS = FRAMESIZE_VGA; // GC2145 (RGB565): Aufloesung wird beim Kamerastart fest gewaehlt (VGA oder XGA)
 uint8_t irMode = 2;      // IR-LED: 0 = aus, 1 = dauerhaft an, 2 = nur bei Nachterkennung (Night Switch)
 static bool irReady = false;
+uint8_t bwMode = 2;      // Black/white: 0 = off (colour), 1 = always, 2 = only at night (night detection)
+
+// Reduce an RGB565 frame to 8 bit luma in place (same byte order handling as fmt2jpg: high byte first).
+// The write index is always <= the read index, so the frame buffer can be reused without a copy.
+static void rgb565ToGray(uint8_t* buf, size_t pixels) {
+  const uint8_t* src = buf;
+  for (size_t i = 0; i < pixels; i++) {
+    uint8_t hb = *src++;
+    uint8_t lb = *src++;
+    uint16_t r = hb & 0xF8;
+    uint16_t g = ((hb & 0x07) << 5) | ((lb & 0xE0) >> 3);
+    uint16_t b = (lb & 0x1F) << 3;
+    buf[i] = (uint8_t)((77 * r + 150 * g + 29 * b) >> 8);
+  }
+}
 
 // IR-LED entsprechend irMode und Nachterkennung schalten
 void irApply() {
@@ -36,7 +51,15 @@ static camera_fb_t* camGet() {
   camera_fb_t* out = (camera_fb_t*)calloc(1, sizeof(camera_fb_t));
   uint8_t* jpg = NULL;
   size_t len = 0;
-  bool ok = out != NULL && fmt2jpg(raw->buf, raw->len, raw->width, raw->height, raw->format, GC_JPEG_QUALITY, &jpg, &len);
+  bool ok = false;
+  if (out != NULL) {
+    if (raw->format == PIXFORMAT_RGB565 && (bwMode == 1 || (bwMode == 2 && nightTime))) {
+      // black/white: luma only, encoded as grayscale JPEG (less noise, faster, smaller)
+      size_t pixels = (size_t)raw->width * raw->height;
+      rgb565ToGray(raw->buf, pixels);
+      ok = fmt2jpg(raw->buf, pixels, raw->width, raw->height, PIXFORMAT_GRAYSCALE, GC_JPEG_QUALITY, &jpg, &len);
+    } else ok = fmt2jpg(raw->buf, raw->len, raw->width, raw->height, raw->format, GC_JPEG_QUALITY, &jpg, &len);
+  }
   if (ok) {
     *out = *raw;
     out->buf = jpg;
