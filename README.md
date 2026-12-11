@@ -1,16 +1,16 @@
 # DFRobot ESP32-S3 AI Cam (DFR1154) – MJPEG2SD
 
-Angepasster Fork von [s60sc/ESP32-CAM_MJPEG2SD](https://github.com/s60sc/ESP32-CAM_MJPEG2SD) (Basis: Version 10.10.4) für das Kameraboard **DFRobot ESP32-S3 AI Cam DFR1154** mit GC2145-Kamera.
+Modified fork of [s60sc/ESP32-CAM_MJPEG2SD](https://github.com/s60sc/ESP32-CAM_MJPEG2SD) (based on version 10.10.4) for the **DFRobot ESP32-S3 AI Cam DFR1154** camera board with a GC2145 sensor.
 
-Diese Readme beschreibt nur die Änderungen gegenüber dem Original. Funktionen, Konfiguration, Webseite, Bedienung und alle übrigen Einstellungen sind in der [Original-Dokumentation](https://github.com/s60sc/ESP32-CAM_MJPEG2SD#readme) beschrieben und gelten unverändert.
+This readme only describes the changes compared to the original. Features, configuration, web page, usage and all other settings are described in the [original documentation](https://github.com/s60sc/ESP32-CAM_MJPEG2SD#readme) and apply unchanged.
 
-Der Sketch liegt im Ordner `ESP32-CAM_MJPEG2SD/`. Die Lizenz des Originals (`LICENSE`) gilt weiter.
+The sketch is in the `ESP32-CAM_MJPEG2SD/` folder. The license of the original (`LICENSE`, AGPL-3.0) still applies.
 
-## Arduino-IDE-Einstellungen
+## Arduino IDE settings
 
-Arduino-ESP32 Core 4.0.0, in `ESP32-CAM_MJPEG2SD.h` ist `CAMERA_MODEL_DFRobot_ESP32_S3_AI_CAM` aktiviert.
+Arduino-ESP32 core 4.0.0. In `ESP32-CAM_MJPEG2SD.h` the define `CAMERA_MODEL_DFRobot_ESP32_S3_AI_CAM` is enabled.
 
-| Einstellung | Wert |
+| Setting | Value |
 |---|---|
 | Board | ESP32S3 Dev Module |
 | USB CDC On Boot | Enabled |
@@ -30,26 +30,26 @@ Arduino-ESP32 Core 4.0.0, in `ESP32-CAM_MJPEG2SD.h` ist `CAMERA_MODEL_DFRobot_ES
 | USB Mode | Hardware CDC and JTAG |
 | Zigbee Mode | Disabled |
 
-## Änderungen gegenüber dem Original
+## Changes compared to the original
 
-### Kamera und Board
-* Pinbelegung des DFR1154 (Kamera, SD-Karte, Mikrofon, Verstärker) in `camera_pins.h`.
-* Der GC2145-Sensor liefert kein JPEG. Das Bild kommt als RGB565 und wird per Software in JPEG umgewandelt (Qualität 55, größerer Stack für den Capture-Task, damit der Watchdog nicht auslöst).
-* Auflösung **VGA oder XGA wählbar**. Sie wird beim Kamerastart festgelegt, ein Wechsel braucht einen Neustart. Fällt XGA aus, wird auf VGA zurückgegriffen.
-* IR-LED wird nur bei erkannter Nacht eingeschaltet.
+### Camera and board
+* Pin assignment of the DFR1154 (camera, SD card, microphone, amplifier) in `camera_pins.h`.
+* The GC2145 sensor does not deliver JPEG. The image arrives as RGB565 and is converted to JPEG in software (quality 55, larger stack for the capture task so the watchdog does not trigger).
+* **VGA or XGA selectable.** The resolution is fixed at camera start, so changing it requires a restart. If XGA fails, the camera falls back to VGA.
+* The IR LED is only switched on when night is detected.
 
 ### Audio
-* Mikrofon (PDM): DC-Blocker und Diagnoseausgabe.
-* Audio-Task läuft auf Core 0 mit höherer Priorität, damit er vom Kamera-Task auf Core 1 nicht ausgebremst wird.
-* **Gegensprechen (Browser → Lautsprecher):** eingehende Audiopakete laufen über einen Ringpuffer (ca. 0,75 s) mit einem eigenen Wiedergabe-Task. Das Ergebnis ist ein gleichmäßiger Ton ohne Aussetzer, und der Rest wird auch nach Ende der Übertragung noch abgespielt.
+* Microphone (PDM): DC blocker and diagnostic output.
+* The audio task runs on core 0 with a higher priority so the camera task on core 1 cannot starve it.
+* **Talk-back (browser → speaker):** incoming audio packets go through a ring buffer (about 0.75 s) with a dedicated playback task. The result is smooth sound without dropouts, and the remainder is still played after the transmission has ended.
 
-### Webdateien
-* `MJPEG2SD.htm`, `common.js` (und `Auxil.htm`) sind in die Firmware eingebettet (`src/embeddedData.h`) und werden beim Start nach `/data` auf die SD-Karte geschrieben, wenn sie fehlen oder abweichen. Der Download von GitHub und das Kopieren von Hand entfallen.
-* Nach Änderungen im Ordner `data/` die Datei neu erzeugen: `python tools/genEmbedded.py`
+### Web files
+* `MJPEG2SD.htm`, `common.js` (and `Auxil.htm`) are embedded in the firmware (`src/embeddedData.h`) and written to `/data` on the SD card at startup if they are missing or different. Downloading from GitHub and copying by hand are no longer needed.
+* After changing files in the `data/` folder, regenerate the header: `python tools/genEmbedded.py`
 
-### Netzwerk und Stabilität
-* Die WLAN-Einrichtungsseite beim ersten Start (Kamera-WLAN, Netzwerk und Passwort wählen) erscheint, solange kein Router eingetragen ist.
-* Keine Neustart-Schleife mehr, wenn die Webdateien nicht heruntergeladen werden können.
-* Korrigierter Status nach WLAN-Verbindungsversuch, damit der Access Point nicht immer startet.
-* Beim Einstecken eines Netzwerkkabels nach einem WLAN-Fallback startet das Gerät neu und läuft über Ethernet.
-* Abgesicherter Modus (nur Webserver) nach mehrfachen Abstürzen in Folge.
+### Network and stability
+* The WiFi setup page on first start (camera access point, choose network and password) is shown as long as no router is configured.
+* No restart loop any more when the web files cannot be downloaded.
+* Corrected status after a WiFi connection attempt, so the access point no longer always starts.
+* If a network cable is plugged in after a WiFi fallback, the device restarts and runs over Ethernet.
+* Safe mode (web server only) after several crashes in a row.
