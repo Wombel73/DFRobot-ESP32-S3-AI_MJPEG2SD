@@ -412,14 +412,41 @@ static bool wifiEventHandlerRegistered = false;
 static bool startPing();       // defined below
 static void startWifiRetry();  // defined below
 
+static const char* wifiReasonStr(uint8_t reason) {
+  // common station disconnect reasons (esp_wifi_types.h)
+  switch (reason) {
+    case 2: return "AUTH_EXPIRE";
+    case 4: return "ASSOC_EXPIRE";
+    case 5: return "ASSOC_TOOMANY";
+    case 8: return "ASSOC_LEAVE";
+    case 14: return "MIC_FAILURE";
+    case 15: return "4WAY_HANDSHAKE_TIMEOUT";
+    case 23: return "802_1X_AUTH_FAILED";
+    case 200: return "BEACON_TIMEOUT";
+    case 201: return "NO_AP_FOUND";
+    case 202: return "AUTH_FAIL";
+    case 203: return "ASSOC_FAIL";
+    case 204: return "HANDSHAKE_TIMEOUT";
+    case 205: return "CONNECTION_FAIL";
+    case 210: return "NO_AP_FOUND_W_COMPATIBLE_SECURITY";
+    case 211: return "NO_AP_FOUND_IN_AUTHMODE_THRESHOLD";
+    case 212: return "NO_AP_FOUND_IN_RSSI_THRESHOLD";
+    default: return "other";
+  }
+}
+
 static void wifiScan() {
-  for (int i=0; i < WiFi.scanNetworks(); i++) {
+  // list every access point that uses the configured SSID (router, repeaters), the strongest is tried first
+  int found = 0;
+  int n = WiFi.scanNetworks();
+  for (int i=0; i < n; i++) {
     if (strcmp(WiFi.SSID(i).c_str(), ST_SSID) == 0) {
-      LOG_INF("Connect to SSID: %s, signal strength: %ld dBm, Encryption: %s, channel: %lu", ST_SSID, WiFi.RSSI(i), getEncType(i), WiFi.channel(i));
-      break;
+      found++;
+      LOG_INF("Found SSID: %s, BSSID %s, signal strength: %ld dBm, Encryption: %s, channel: %lu", ST_SSID, WiFi.BSSIDstr(i).c_str(), WiFi.RSSI(i), getEncType(i), WiFi.channel(i));
     }
     yield();
   }
+  if (!found) LOG_WRN("SSID %s not seen in scan of %d networks", ST_SSID, n);
   WiFi.scanDelete(); // Release heap allocated for scan results.
   vTaskDelay(1);
 }
@@ -472,8 +499,11 @@ static bool startWifi(bool firstcall = true) { // firstcall: true on initial inv
         WiFi.onEvent([](arduino_event_id_t event, arduino_event_info_t info) {
           if (wifiEventGroup == NULL) return;
           if (event == ARDUINO_EVENT_WIFI_STA_GOT_IP) {
+            LOG_INF("WiFi connected to BSSID %s, channel %d, signal %d dBm", WiFi.BSSIDstr().c_str(), WiFi.channel(), WiFi.RSSI());
             xEventGroupSetBits(wifiEventGroup, WIFI_CONNECTED_BIT);
           } else if (event == ARDUINO_EVENT_WIFI_STA_DISCONNECTED) {
+            uint8_t reason = info.wifi_sta_disconnected.reason;
+            LOG_WRN("WiFi disconnected, reason %u (%s)", reason, wifiReasonStr(reason));
             xEventGroupSetBits(wifiEventGroup, WIFI_FAIL_BIT);
           }
         });
