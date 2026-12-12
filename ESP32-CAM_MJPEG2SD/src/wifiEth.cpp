@@ -473,8 +473,8 @@ static bool startWifi(bool firstcall = true) { // firstcall: true on initial inv
           else if (c > 127) nonAscii++;
           else sp++;
         }
-        LOG_INF("WiFi credentials: SSID len %u, password len %u (upper %d, lower %d, digit %d, special %d, space %d, non-ASCII %d)%s",
-          (unsigned)sl, (unsigned)pl, up, lo, di, sp, ws, nonAscii, (pl && ST_Pass[0] == '*' && ST_Pass[pl - 1] == '*') ? " - looks MASKED" : "");
+        LOG_INF("WiFi credentials: SSID len %u, password len %u%s", (unsigned)sl, (unsigned)pl, (pl && ST_Pass[0] == '*' && ST_Pass[pl - 1] == '*') ? " - looks MASKED" : "");
+        LOG_INF("WiFi password chars: upper %d, lower %d, digit %d, special %d, space %d, non-ASCII %d", up, lo, di, sp, ws, nonAscii);
       }
       // Configure Station (STA) bandwidth to 20 MHz (BW20) for connection stability
 #if ESP_ARDUINO_VERSION < ESP_ARDUINO_VERSION_VAL(4, 0, 0)
