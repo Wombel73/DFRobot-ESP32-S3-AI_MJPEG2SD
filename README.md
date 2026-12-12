@@ -52,6 +52,7 @@ Arduino-ESP32 core 4.0.0. In `ESP32-CAM_MJPEG2SD.h` the define `CAMERA_MODEL_DFR
 
 ### Network and stability
 * The WiFi setup page on first start (camera access point, choose network and password) is shown as long as no router is configured.
+* If the first WiFi connection after boot fails (e.g. camera moved to a repeater with the same SSID that needs longer to join), the camera now keeps retrying every 15 s instead of staying in access point mode until restart. Initial connect timeout raised from 5 s to 10 s.
 * No restart loop any more when the web files cannot be downloaded.
 * Corrected status after a WiFi connection attempt, so the access point no longer always starts.
 * If a network cable is plugged in after a WiFi fallback, the device restarts and runs over Ethernet.

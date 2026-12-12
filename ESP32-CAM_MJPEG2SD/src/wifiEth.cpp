@@ -409,6 +409,9 @@ static bool wifiEventHandlerRegistered = false;
 #define WIFI_CONNECTED_BIT BIT0
 #define WIFI_FAIL_BIT      BIT1
 
+static bool startPing();       // defined below
+static void startWifiRetry();  // defined below
+
 static void wifiScan() {
   for (int i=0; i < WiFi.scanNetworks(); i++) {
     if (strcmp(WiFi.SSID(i).c_str(), ST_SSID) == 0) {
@@ -491,13 +494,13 @@ static bool startWifi(bool firstcall = true) { // firstcall: true on initial inv
       WiFi.STA.connect(ST_SSID, ST_Pass);
       wlStat = WL_NO_SSID_AVAIL; // Reset status; reconnection is deferred to background ping task.
       
-      // Poll connection status with a 5-second timeout to prevent indefinite blocking.
+      // Poll connection status with a 10-second timeout (a repeater can need longer than a router) to prevent indefinite blocking.
       if (ST_SSID[0]) {
         if (wifiEventGroup != NULL) {
           EventBits_t bits = 0;
           uint32_t startAttemptTime = millis();
           // Wait for connection or failure with a 100ms loop to preserve progress logging.
-          while (!(bits & (WIFI_CONNECTED_BIT | WIFI_FAIL_BIT)) && (millis() - startAttemptTime < 5000)) {
+          while (!(bits & (WIFI_CONNECTED_BIT | WIFI_FAIL_BIT)) && (millis() - startAttemptTime < 10000)) {
             bits = xEventGroupWaitBits(
               wifiEventGroup,
               WIFI_CONNECTED_BIT | WIFI_FAIL_BIT,
@@ -516,7 +519,7 @@ static bool startWifi(bool firstcall = true) { // firstcall: true on initial inv
           // Fallback to polling if event group creation failed
           uint32_t startAttemptTime = millis();
           wlStat = WiFi.STA.status();
-          while (wlStat != WL_CONNECTED && (millis() - startAttemptTime < 5000)) {
+          while (wlStat != WL_CONNECTED && (millis() - startAttemptTime < 10000)) {
             vTaskDelay(pdMS_TO_TICKS(100)); // Yield to prevent task watchdog timeout.
             wlStat = WiFi.STA.status();
           }
@@ -572,6 +575,8 @@ static bool startWifi(bool firstcall = true) { // firstcall: true on initial inv
   // Ensure background ping task is active ONLY if Station mode achieved a connected state with a valid IP.
   if (wlStat == WL_CONNECTED && (uint32_t)WiFi.localIP() != 0) {
     if (pingHandle == NULL) startPing();
+  } else if (netMode == 0 && ST_SSID[0]) {
+    startWifiRetry(); // local change: keep trying to join the router / repeater, e.g. after the camera was moved
   }
   
   // Return true only if Station mode achieved a connected state or AP available
@@ -867,6 +872,38 @@ static bool startPing() {
   LOG_INF("Started ping monitoring - %s", usePing ? "On" : "Off");
   debugMemory("startPing");
   return true;
+}
+
+// local change: the ping task (which also reconnects WiFi) only started if the first connection attempt after
+// boot succeeded, and auto reconnect is off. If that attempt failed (e.g. camera moved to a repeater that
+// needs longer to join), the camera stayed in AP mode forever. This task retries until the connection is up
+// and the ping task has taken over.
+static TaskHandle_t wifiRetryHandle = NULL;
+
+static void wifiRetryTask(void* parameter) {
+  while (true) {
+    vTaskDelay(pdMS_TO_TICKS(15000));
+    if (netMode != 0 || !ST_SSID[0]) continue;
+    if (WiFi.STA.status() == WL_CONNECTED && (uint32_t)WiFi.localIP() != 0) {
+      if (pingHandle != NULL || startPing()) {
+        LOG_INF("WiFi connected after retry, IP %s", WiFi.localIP().toString().c_str());
+#if CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32P4
+        setupMdnsHost();
+#endif
+        break; // ping task takes over monitoring and reconnects
+      }
+      continue;
+    }
+    if (WiFi.softAPgetStationNum() > 0) continue; // do not disturb a client that uses the setup access point
+    LOG_WRN("WiFi not connected, retrying SSID %s ...", ST_SSID);
+    WiFi.STA.reconnect();
+  }
+  wifiRetryHandle = NULL;
+  vTaskDelete(NULL);
+}
+
+static void startWifiRetry() {
+  if (wifiRetryHandle == NULL) xTaskCreate(wifiRetryTask, "wifiRetry", 4096, NULL, 1, &wifiRetryHandle);
 }
 
 void stopPing() {
