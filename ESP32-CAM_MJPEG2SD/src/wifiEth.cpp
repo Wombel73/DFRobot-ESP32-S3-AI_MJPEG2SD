@@ -461,6 +461,21 @@ static bool startWifi(bool firstcall = true) { // firstcall: true on initial inv
     vTaskDelay(1); // Yield to allow Wi-Fi driver task to process initialization.
     if (ST_SSID[0]) {
       wifiScan(); // get SSID details
+      { // Diagnose: nur Laengen und Zeichenklassen, nie das Passwort selbst
+        size_t pl = strlen(ST_Pass), sl = strlen(ST_SSID);
+        int up = 0, lo = 0, di = 0, sp = 0, ws = 0, nonAscii = 0;
+        for (size_t i = 0; i < pl; i++) {
+          unsigned char c = ST_Pass[i];
+          if (c >= 'A' && c <= 'Z') up++;
+          else if (c >= 'a' && c <= 'z') lo++;
+          else if (c >= '0' && c <= '9') di++;
+          else if (c == ' ') ws++;
+          else if (c > 127) nonAscii++;
+          else sp++;
+        }
+        LOG_INF("WiFi credentials: SSID len %u, password len %u (upper %d, lower %d, digit %d, special %d, space %d, non-ASCII %d)%s",
+          (unsigned)sl, (unsigned)pl, up, lo, di, sp, ws, nonAscii, (pl && ST_Pass[0] == '*' && ST_Pass[pl - 1] == '*') ? " - looks MASKED" : "");
+      }
       // Configure Station (STA) bandwidth to 20 MHz (BW20) for connection stability
 #if ESP_ARDUINO_VERSION < ESP_ARDUINO_VERSION_VAL(4, 0, 0)
       esp_err_t err_sta = esp_wifi_set_bandwidth(WIFI_IF_STA, WIFI_BW_HT20); // Options: WIFI_BW_HT20 - 72.2 Mbps, maximum stability; WIFI_BW_HT40 - 150 Mbps, higher throughput(NA due to hardware limitations).
