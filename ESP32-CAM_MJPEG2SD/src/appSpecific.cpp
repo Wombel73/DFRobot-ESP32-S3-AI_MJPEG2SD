@@ -560,6 +560,9 @@ bool updateAppStatus(const char* variable, const char* value, bool fromUser) {
     case murmur3_32("nightEnh"):
       nightEnh = intVal;
       break;
+    case murmur3_32("nightBoost"):
+      nightBoost = intVal;
+      break;
     case murmur3_32("nightFPS"):
       nightFPS = intVal;
       nightFpsApply();
@@ -1454,6 +1457,7 @@ irMode~2~3~S:Off:On:Night only~IR LED mode
 bwMode~2~98~~na
 nightEnh~1~98~~na
 nightFPS~4~98~~na
+nightBoost~0~98~~na
 SVactive~0~3~C~Enable servo use
 pirPin~~3~N~Pin used for PIR
 lampPin~~3~N~Pin used for Lamp

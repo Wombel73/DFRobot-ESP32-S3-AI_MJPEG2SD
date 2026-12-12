@@ -760,6 +760,7 @@ static bool processFrame() {
     }
     irApply(); // IR-LED nach aktuellem Nachtstatus schalten
     nightFpsApply(); // FPS-Limit bei Nacht
+    nightSensorApply(); // GC2145: AEC-Werte bei Nacht anheben
 #if INCLUDE_PERIPH
     if (pirUse && getPIRval()) {
       reasonMask |= 2; // Use bitwise OR to accumulate PIR motion trigger.
@@ -877,6 +878,71 @@ static void captureTask(void* parameter) {
 }
 
 uint8_t nightFPS = 4;   // FPS limit while night is detected, 0 = no limit
+
+// ---- GC2145 night sensor boost (experimental) ----
+// The stock esp32-camera driver implements no gain / exposure controls for the GC2145 (they are dummies), so the
+// web page sliders have no effect. This writes the sensor AEC registers directly (page 1, see GC2145 datasheet):
+//   0x13 AEC_target_Y (expected luminance), 0x27..0x34 AEC_exp_level_1..7 (hi/lo), 0x35..0x3b AEC_max_dg_gain1..7,
+//   0x3c bits 6:5 max level setting. At night the target luminance, the maximum exposure and the maximum gain of
+//   the top exposure level are raised, by day the original values are restored.
+uint8_t nightBoost = 0;  // 0 = off, 1 = on at night
+static bool boostActive = false;
+static bool boostFailed = false;
+static struct { uint8_t target, expHi, expLo, gain, lvl; } boostOrig;
+
+static int gcRead(sensor_t* s, uint8_t page, uint8_t reg) {
+  if (s->set_reg(s, 0xfe, 0xff, page) < 0) return -1;
+  return s->get_reg(s, reg, 0xff);
+}
+
+static bool gcWrite(sensor_t* s, uint8_t page, uint8_t reg, uint8_t val) {
+  if (s->set_reg(s, 0xfe, 0xff, page) < 0) return false;
+  return s->set_reg(s, reg, 0xff, val) >= 0;
+}
+
+void nightSensorApply() {
+  bool wanted = nightBoost && nightTime;
+  if (wanted == boostActive || (wanted && boostFailed)) return;
+  sensor_t* s = esp_camera_sensor_get();
+  if (s == NULL || s->id.PID != GC2145_PID || s->set_reg == NULL || s->get_reg == NULL) return;
+  if (wanted) {
+    int target = gcRead(s, 1, 0x13);
+    int sel = gcRead(s, 1, 0x3c);
+    uint8_t lvl = 4 + (((sel < 0 ? 0 : sel) >> 5) & 3); // assumption: max level setting 0..3 selects level 4..7
+    uint8_t expReg = 0x27 + 2 * (lvl - 1);
+    int expHi = gcRead(s, 1, expReg);
+    int expLo = gcRead(s, 1, expReg + 1);
+    int gain = gcRead(s, 1, 0x35 + (lvl - 1));
+    if (target < 0 || sel < 0 || expHi < 0 || expLo < 0 || gain < 0) {
+      LOG_WRN("Night boost: sensor register read failed");
+      boostFailed = true;
+      gcWrite(s, 0, 0xfe, 0);
+      return;
+    }
+    boostOrig = {(uint8_t)target, (uint8_t)expHi, (uint8_t)expLo, (uint8_t)gain, lvl};
+    uint16_t exp = ((expHi & 0x1f) << 8) | expLo;
+    uint16_t newExp = exp * 2 > 0x1fff ? 0x1fff : exp * 2;
+    int newTarget = target + 0x20 > 0xc0 ? 0xc0 : target + 0x20;
+    int newGain = gain * 3 / 2 > 0x80 ? 0x80 : gain * 3 / 2;
+    gcWrite(s, 1, 0x13, newTarget);
+    gcWrite(s, 1, expReg, newExp >> 8);
+    gcWrite(s, 1, expReg + 1, newExp & 0xff);
+    gcWrite(s, 1, 0x35 + (lvl - 1), newGain);
+    gcWrite(s, 0, 0xfe, 0); // back to page 0
+    LOG_INF("Night boost on: level %u target 0x%02x->0x%02x, max exposure 0x%04x->0x%04x, max gain 0x%02x->0x%02x",
+            lvl, target, newTarget, exp, newExp, gain, newGain);
+    boostActive = true;
+  } else {
+    uint8_t expReg = 0x27 + 2 * (boostOrig.lvl - 1);
+    gcWrite(s, 1, 0x13, boostOrig.target);
+    gcWrite(s, 1, expReg, boostOrig.expHi);
+    gcWrite(s, 1, expReg + 1, boostOrig.expLo);
+    gcWrite(s, 1, 0x35 + (boostOrig.lvl - 1), boostOrig.gain);
+    gcWrite(s, 0, 0xfe, 0);
+    LOG_INF("Night boost off, sensor values restored");
+    boostActive = false;
+  }
+}
 static uint8_t reqFPS = 0; // FPS requested by user / frame size, FPS is the effective value
 
 void nightFpsApply() {
