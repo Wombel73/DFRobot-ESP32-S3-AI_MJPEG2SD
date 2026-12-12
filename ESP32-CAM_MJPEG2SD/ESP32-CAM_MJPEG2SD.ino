@@ -1,4 +1,10 @@
 /*
+* NOTE: this is a heavily modified fork of s60sc/ESP32-CAM_MJPEG2SD for the
+* DFRobot ESP32-S3 AI Cam (DFR1154, GC2145 sensor). It has been adapted extensively
+* to this board (pin assignment, RGB565 to JPEG conversion, audio, night mode, ...)
+* and is only intended to run on this board. Do not use it with other camera boards.
+* For all other boards use the original project: https://github.com/s60sc/ESP32-CAM_MJPEG2SD
+*
 * Capture ESP32 Cam JPEG images into a AVI file and store on SD
 * AVI files stored on the SD card can also be selected and streamed to a browser as MJPEG.
 *
