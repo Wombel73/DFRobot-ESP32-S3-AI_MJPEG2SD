@@ -926,7 +926,7 @@ void buildJsonString(uint8_t filter) {
       p = jsonFmt(p, end, "\"RTSP_Pass\":\"%.*s\",", strlen(RTSP_Pass), FILLSTAR);
 #endif
       // session constants
-      p = jsonFmt(p, end, "\"fw_version\":\"%s\",", APP_VER);
+      p = jsonFmt(p, end, "\"fw_version\":\"DFR %s (s60 %s)\",", FORK_VER, APP_VER);
       p = jsonFmt(p, end, "\"macAddressEfuse\":\"%012llX\",", ESP.getEfuseMac() );
       p = jsonFmt(p, end, "\"macAddressWiFi\":\"%s\",", netMacAddress() );
       p = jsonFmt(p, end, "\"extIP\":\"%s\",", extIP);

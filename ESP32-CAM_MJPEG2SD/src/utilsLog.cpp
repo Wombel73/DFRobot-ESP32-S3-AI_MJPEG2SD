@@ -820,7 +820,7 @@ bool logSetup() {
 
     s_free_q = fq;  // enables producer
 
-    LOG_RAW("\n\n=============== %s %s ===============\n", APP_NAME, APP_VER);
+    LOG_RAW("\n\n=============== %s %s, DFR %s ===============\n", APP_NAME, APP_VER, FORK_VER);
     LOG_INF("Setup RAM based log, size %u, starting from %u", RAM_LOG_LEN, mlogEnd);
     wakeupResetReason();
     boardInfo();

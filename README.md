@@ -40,7 +40,10 @@ Arduino-ESP32 core 4.0.0. In `ESP32-CAM_MJPEG2SD.h` the define `CAMERA_MODEL_DFR
 * **Black/white at night:** new setting `bwMode` (Off / Always / Night only, default Night only). When active, the frame is reduced to luma and encoded as a neutral grey JPEG. This removes colour noise and false colours under IR light. It is deliberately a normal 3-component JPEG, because the decoder used by motion detection cannot read single-component (grayscale) JPEGs. Uses the existing night detection (Night Switch).
 * **Night enhancement** (`nightEnh`): applies to the black/white image. *Auto levels* stretches the used brightness range and lifts mid tones, *Levels + denoise* additionally averages static image areas over several frames (motion adaptive, moving objects are not smeared). Black/white, Night enhancement and Night FPS limit are set in the Camera Control panel next to Resolution.
 * **Night FPS limit** (`nightFPS`, default 4, 0 = off): while night is detected the frame rate is limited to this value (only if it is lower than the configured FPS) and restored by day. Gives the capture task more time per frame and makes recordings smaller. AVI playback speed uses the actual recorded rate, as before.
-* **Night sensor boost (experimental, GC2145)** (`nightBoost`, default Off): the stock esp32-camera driver has no gain/exposure control for the GC2145 (the web page sliders are dummies). With this option the sensor AEC registers (page 1: target luminance 0x13, max exposure level, max gain of that level) are raised at night and restored by day. The old and new register values are logged.
+
+### Version
+* This adaptation has its own version number `FORK_VER` (in `src/appGlobals.h`), independent of the original `APP_VER`. It is shown in the footer of the web page as `DFR x.y.z (s60 10.10.4)` and in the boot log. Increase it with every release.
+* **1.0.0**: first numbered release. Night mode (black/white, night enhancement, night FPS limit), embedded web files, voice output buffering, WiFi retry task, WiFi modem sleep off. The experimental night sensor boost was removed again (no visible effect).
 
 ### Audio
 * Microphone (PDM): DC blocker and diagnostic output.
