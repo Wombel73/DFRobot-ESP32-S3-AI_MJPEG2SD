@@ -17,6 +17,11 @@
 framesize_t camInitFS = FRAMESIZE_VGA; // GC2145 (RGB565): Aufloesung wird beim Kamerastart fest gewaehlt (VGA oder XGA)
 uint8_t irMode = 2;      // IR-LED: 0 = aus, 1 = dauerhaft an, 2 = nur bei Nachterkennung (Night Switch)
 static bool irReady = false;
+bool irLedOn = false;
+uint8_t irLightDelta = 0;
+uint8_t lightBeforeIR = 0;
+uint32_t irOnMillis = 0;
+bool irDeltaPending = false;
 uint8_t bwMode = 2;      // Black/white: 0 = off (colour), 1 = always, 2 = only at night (night detection)
 
 uint8_t nightEnh = 1;    // Night enhancement for black/white images: 0 = off, 1 = auto levels, 2 = auto levels + denoise
@@ -101,6 +106,12 @@ void irApply() {
   if (on != lastState) {
     digitalWrite(DFR_IR_PIN, on);
     lastState = on;
+    irLedOn = on;
+    if (on) { // Helligkeit vor dem Einschalten merken, Zuwachs wird spaeter in isNight() gemessen
+      lightBeforeIR = lightLevel;
+      irOnMillis = millis();
+      irDeltaPending = true;
+    } else irDeltaPending = false;
     LOG_INF("IR LED %s", on ? "on" : "off");
   }
 }

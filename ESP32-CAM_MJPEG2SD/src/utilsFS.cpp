@@ -27,6 +27,9 @@ int sdFreeSpaceMode = 1; // 0 - No Check, 1 - Delete oldest dir, 2 - Upload olde
 bool formatIfMountFailed = true; // Auto format the file system if mount failed. Set to false to not auto format.
 static bool use1bitMode = true;
 #if (!CONFIG_IDF_TARGET_ESP32C3 && !CONFIG_IDF_TARGET_ESP32S2)
+// DFR1154: 40 MHz fuehrte zu sporadischen SD-Fehlern (Config speichern, Dateien oeffnen) -> 20 MHz
+#undef BOARD_MAX_SDMMC_FREQ
+#define BOARD_MAX_SDMMC_FREQ 20000
 static int sdmmcFreq = BOARD_MAX_SDMMC_FREQ; // board specific default SD_MMC speed
 #endif
 

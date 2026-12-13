@@ -26,7 +26,7 @@
 #include "camera_pins.h"
 
 #define APP_VER "10.10.4"      // Version des Originalprojekts s60sc
-#define FORK_VER "1.0.0"       // Version dieser DFRobot-Anpassung (bei jeder Auslieferung erhoehen)
+#define FORK_VER "1.0.1"       // Version dieser DFRobot-Anpassung (bei jeder Auslieferung erhoehen)
 #define CFG_VER 48 // to determine if newer data files need to be loaded
 
 #if INCLUDE_DRONE // camDrone.cpp, opticalFlow.cpp, usbDS4.cpp
@@ -350,6 +350,11 @@ extern uint8_t FPS;
 extern uint8_t fsizePtr; // index to frameData[] for record
 extern std::atomic<bool> isCapturing;
 extern uint8_t lightLevel;
+extern bool irLedOn;            // IR-LED ist an
+extern uint8_t irLightDelta;    // gelernter Helligkeitszuwachs (%) durch die IR-LED
+extern uint8_t lightBeforeIR;   // Helligkeit unmittelbar vor dem Einschalten der IR-LED
+extern uint32_t irOnMillis;     // Zeitpunkt des Einschaltens der IR-LED
+extern bool irDeltaPending;     // IR-Zuwachs muss noch gemessen werden
 extern uint8_t lampLevel;  
 extern int micGain;
 extern int8_t ampVol;
