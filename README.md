@@ -34,8 +34,8 @@ Arduino-ESP32 core 4.0.0. In `ESP32-CAM_MJPEG2SD.h` the define `CAMERA_MODEL_DFR
 
 ### Camera and board
 * Pin assignment of the DFR1154 (camera, SD card, microphone, amplifier) in `camera_pins.h`.
-* The GC2145 sensor does not deliver JPEG. The image arrives as RGB565 and is converted to JPEG in software (quality 55, larger stack for the capture task so the watchdog does not trigger).
-* **VGA or XGA selectable.** The resolution is fixed at camera start, so changing it requires a restart. If XGA fails, the camera falls back to VGA.
+* The GC2145 sensor does not deliver JPEG. The image arrives as RGB565 and is converted to JPEG in software (quality 55, larger stack for the capture task so the watchdog does not trigger). Hardware JPEG is therefore not available on this board (confirmed by DFRobot support).
+* **VGA, SVGA or XGA selectable.** The resolution is fixed at camera start, so changing it requires a restart. If SVGA or XGA fails, the camera falls back to VGA.
 * The IR LED is only switched on when night is detected.
 * **Black/white at night:** new setting `bwMode` (Off / Always / Night only, default Night only). When active, the frame is reduced to luma and encoded as a neutral grey JPEG. This removes colour noise and false colours under IR light. It is deliberately a normal 3-component JPEG, because the decoder used by motion detection cannot read single-component (grayscale) JPEGs. Uses the existing night detection (Night Switch).
 * **Night enhancement** (`nightEnh`): applies to the black/white image. *Auto levels* stretches the used brightness range and lifts mid tones, *Levels + denoise* additionally averages static image areas over several frames (motion adaptive, moving objects are not smeared). Black/white, Night enhancement and Night FPS limit are set in the Camera Control panel next to Resolution.
