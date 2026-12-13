@@ -912,6 +912,7 @@ static bool startPing() {
 static TaskHandle_t wifiRetryHandle = NULL;
 
 static void wifiRetryTask(void* parameter) {
+  int fails = 0; // aufeinanderfolgende erfolglose Versuche (alle 15 s)
   while (true) {
     vTaskDelay(pdMS_TO_TICKS(15000));
     if (netMode != 0 || !ST_SSID[0]) continue;
@@ -926,15 +927,33 @@ static void wifiRetryTask(void* parameter) {
       continue;
     }
     if (WiFi.softAPgetStationNum() > 0) continue; // do not disturb a client that uses the setup access point
-    LOG_WRN("WiFi not connected, retrying SSID %s ...", ST_SSID);
-    WiFi.STA.reconnect();
+    fails++;
+    // Beobachtung: nach einem fehlgeschlagenen Start (ASSOC_EXPIRE am Devolo-Repeater) scheitern auch alle einfachen
+    // Wiederholungen im AP+STA-Betrieb, ein frischer Start klappt dagegen meist. Deshalb Eskalation:
+    if (fails <= 2) {
+      LOG_WRN("WiFi not connected, retrying SSID %s ...", ST_SSID);
+      WiFi.STA.reconnect();
+    } else if (fails <= 4) {
+      // WLAN komplett neu aufsetzen (wie beim Start: nur Station, kein Access Point, frische Konfiguration)
+      LOG_WRN("WiFi still down, restarting WiFi (attempt %d)", fails - 2);
+      WiFi.disconnect(true, false);
+      WiFi.softAPdisconnect(true);
+      WiFi.mode(WIFI_OFF);
+      vTaskDelay(pdMS_TO_TICKS(500));
+      startWifi(true);
+    } else if (!isCapturing || fails >= 40) {
+      // 75 s ohne Verbindung: Neustart wie bei einem Power-On (waehrend einer Aufnahme erst nach ca. 10 min)
+      doRestart("WiFi connection could not be restored");
+    } else if (fails % 4 == 0) {
+      LOG_WRN("WiFi down for %d s, restart postponed while recording", fails * 15);
+    }
   }
   wifiRetryHandle = NULL;
   vTaskDelete(NULL);
 }
 
 static void startWifiRetry() {
-  if (wifiRetryHandle == NULL) xTaskCreate(wifiRetryTask, "wifiRetry", 4096, NULL, 1, &wifiRetryHandle);
+  if (wifiRetryHandle == NULL) xTaskCreate(wifiRetryTask, "wifiRetry", 8192, NULL, 1, &wifiRetryHandle);
 }
 
 void stopPing() {
