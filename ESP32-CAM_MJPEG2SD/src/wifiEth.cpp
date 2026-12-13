@@ -409,47 +409,13 @@ static bool wifiEventHandlerRegistered = false;
 #define WIFI_CONNECTED_BIT BIT0
 #define WIFI_FAIL_BIT      BIT1
 
-static bool startPing();       // defined below
-static void startWifiRetry();  // defined below
-
-static const char* wifiReasonStr(uint8_t reason) {
-  // common station disconnect reasons (esp_wifi_types.h)
-  switch (reason) {
-    case 2: return "AUTH_EXPIRE";
-    case 4: return "ASSOC_EXPIRE";
-    case 5: return "ASSOC_TOOMANY";
-    case 8: return "ASSOC_LEAVE";
-    case 14: return "MIC_FAILURE";
-    case 15: return "4WAY_HANDSHAKE_TIMEOUT";
-    case 23: return "802_1X_AUTH_FAILED";
-    case 200: return "BEACON_TIMEOUT";
-    case 201: return "NO_AP_FOUND";
-    case 202: return "AUTH_FAIL";
-    case 203: return "ASSOC_FAIL";
-    case 204: return "HANDSHAKE_TIMEOUT";
-    case 205: return "CONNECTION_FAIL";
-    case 210: return "NO_AP_FOUND_W_COMPATIBLE_SECURITY";
-    case 211: return "NO_AP_FOUND_IN_AUTHMODE_THRESHOLD";
-    case 212: return "NO_AP_FOUND_IN_RSSI_THRESHOLD";
-    default: return "other";
-  }
-}
-
 static void wifiScan() {
-  // list every access point that uses the configured SSID (router, repeaters), the strongest is tried first
-  int found = 0;
-  int n = WiFi.scanNetworks();
-  for (int i=0; i < n; i++) {
+  for (int i=0; i < WiFi.scanNetworks(); i++) {
     if (strcmp(WiFi.SSID(i).c_str(), ST_SSID) == 0) {
-      found++;
-      LOG_INF("Found SSID: %s, BSSID %s, signal strength: %ld dBm, Encryption: %s, channel: %lu", ST_SSID, WiFi.BSSIDstr(i).c_str(), WiFi.RSSI(i), getEncType(i), WiFi.channel(i));
+      LOG_INF("Connect to SSID: %s, signal strength: %ld dBm, Encryption: %s, channel: %lu", ST_SSID, WiFi.RSSI(i), getEncType(i), WiFi.channel(i));
+      break;
     }
     yield();
-  }
-  if (!found) LOG_WRN("SSID %s not seen in scan of %d networks", ST_SSID, n);
-  // Diagnose: alle sichtbaren Netze (auch mit anderem Namen), z.B. falls der Repeater unter anderer SSID sendet
-  for (int i = 0; i < n && i < 12; i++) {
-    LOG_INF("Scan %d: '%s' BSSID %s, %ld dBm, channel %d", i + 1, WiFi.SSID(i).c_str(), WiFi.BSSIDstr(i).c_str(), WiFi.RSSI(i), WiFi.channel(i));
   }
   WiFi.scanDelete(); // Release heap allocated for scan results.
   vTaskDelay(1);
@@ -476,8 +442,11 @@ static bool startWifi(bool firstcall = true) { // firstcall: true on initial inv
       } else {
         LOG_WRN("STA bandwidth configuration error: 0x%X\n", err_sta);
       }
-      // DFR1154: Kamera ist dauerversorgt und streamt -> WLAN-Modemschlaf immer aus (sonst Ping 600-1400 ms, Verbindungsabbrueche)
-      WiFi.setSleep(false);
+#ifdef NO_WIFI_SLEEP
+      WiFi.setSleep(false); // Disable Power Saving depending on app
+#else
+      WiFi.setSleep(true); // Setup modem sleep to configure association latency(Options: true/WIFI_PS_MIN_MODEM - for energy efficiency, false/WIFI_PS_NONE - for stable ping.
+#endif
       // Set the Wi-Fi transmit power(range vs energy efficiency). Options: WIFI_POWER_19_5dBm, WIFI_POWER_15dBm, WIFI_POWER_8_5dBm, WIFI_POWER_2dBm, etc
       wifiPower ? WiFi.setTxPower(WIFI_POWER_19_5dBm) : WiFi.setTxPower(WIFI_POWER_15dBm);
       WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN); // Options: WIFI_FAST_SCAN or WIFI_ALL_CHANNEL_SCAN; fast vs reliable - helps with hopping STA
@@ -503,11 +472,8 @@ static bool startWifi(bool firstcall = true) { // firstcall: true on initial inv
         WiFi.onEvent([](arduino_event_id_t event, arduino_event_info_t info) {
           if (wifiEventGroup == NULL) return;
           if (event == ARDUINO_EVENT_WIFI_STA_GOT_IP) {
-            LOG_INF("WiFi connected to BSSID %s, channel %d, signal %d dBm", WiFi.BSSIDstr().c_str(), WiFi.channel(), WiFi.RSSI());
             xEventGroupSetBits(wifiEventGroup, WIFI_CONNECTED_BIT);
           } else if (event == ARDUINO_EVENT_WIFI_STA_DISCONNECTED) {
-            uint8_t reason = info.wifi_sta_disconnected.reason;
-            LOG_WRN("WiFi disconnected, reason %u (%s)", reason, wifiReasonStr(reason));
             xEventGroupSetBits(wifiEventGroup, WIFI_FAIL_BIT);
           }
         });
@@ -525,13 +491,13 @@ static bool startWifi(bool firstcall = true) { // firstcall: true on initial inv
       WiFi.STA.connect(ST_SSID, ST_Pass);
       wlStat = WL_NO_SSID_AVAIL; // Reset status; reconnection is deferred to background ping task.
       
-      // Poll connection status with a 10-second timeout (a repeater can need longer than a router) to prevent indefinite blocking.
+      // Poll connection status with a 5-second timeout to prevent indefinite blocking.
       if (ST_SSID[0]) {
         if (wifiEventGroup != NULL) {
           EventBits_t bits = 0;
           uint32_t startAttemptTime = millis();
           // Wait for connection or failure with a 100ms loop to preserve progress logging.
-          while (!(bits & (WIFI_CONNECTED_BIT | WIFI_FAIL_BIT)) && (millis() - startAttemptTime < 10000)) {
+          while (!(bits & (WIFI_CONNECTED_BIT | WIFI_FAIL_BIT)) && (millis() - startAttemptTime < 5000)) {
             bits = xEventGroupWaitBits(
               wifiEventGroup,
               WIFI_CONNECTED_BIT | WIFI_FAIL_BIT,
@@ -550,7 +516,7 @@ static bool startWifi(bool firstcall = true) { // firstcall: true on initial inv
           // Fallback to polling if event group creation failed
           uint32_t startAttemptTime = millis();
           wlStat = WiFi.STA.status();
-          while (wlStat != WL_CONNECTED && (millis() - startAttemptTime < 10000)) {
+          while (wlStat != WL_CONNECTED && (millis() - startAttemptTime < 5000)) {
             vTaskDelay(pdMS_TO_TICKS(100)); // Yield to prevent task watchdog timeout.
             wlStat = WiFi.STA.status();
           }
@@ -606,8 +572,6 @@ static bool startWifi(bool firstcall = true) { // firstcall: true on initial inv
   // Ensure background ping task is active ONLY if Station mode achieved a connected state with a valid IP.
   if (wlStat == WL_CONNECTED && (uint32_t)WiFi.localIP() != 0) {
     if (pingHandle == NULL) startPing();
-  } else if (netMode == 0 && ST_SSID[0]) {
-    startWifiRetry(); // local change: keep trying to join the router / repeater, e.g. after the camera was moved
   }
   
   // Return true only if Station mode achieved a connected state or AP available
@@ -903,57 +867,6 @@ static bool startPing() {
   LOG_INF("Started ping monitoring - %s", usePing ? "On" : "Off");
   debugMemory("startPing");
   return true;
-}
-
-// local change: the ping task (which also reconnects WiFi) only started if the first connection attempt after
-// boot succeeded, and auto reconnect is off. If that attempt failed (e.g. camera moved to a repeater that
-// needs longer to join), the camera stayed in AP mode forever. This task retries until the connection is up
-// and the ping task has taken over.
-static TaskHandle_t wifiRetryHandle = NULL;
-
-static void wifiRetryTask(void* parameter) {
-  int fails = 0; // aufeinanderfolgende erfolglose Versuche (alle 15 s)
-  while (true) {
-    vTaskDelay(pdMS_TO_TICKS(15000));
-    if (netMode != 0 || !ST_SSID[0]) continue;
-    if (WiFi.STA.status() == WL_CONNECTED && (uint32_t)WiFi.localIP() != 0) {
-      if (pingHandle != NULL || startPing()) {
-        LOG_INF("WiFi connected after retry, IP %s", WiFi.localIP().toString().c_str());
-#if CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32P4
-        setupMdnsHost();
-#endif
-        break; // ping task takes over monitoring and reconnects
-      }
-      continue;
-    }
-    if (WiFi.softAPgetStationNum() > 0) continue; // do not disturb a client that uses the setup access point
-    fails++;
-    // Beobachtung: nach einem fehlgeschlagenen Start (ASSOC_EXPIRE am Devolo-Repeater) scheitern auch alle einfachen
-    // Wiederholungen im AP+STA-Betrieb, ein frischer Start klappt dagegen meist. Deshalb Eskalation:
-    if (fails <= 2) {
-      LOG_WRN("WiFi not connected, retrying SSID %s ...", ST_SSID);
-      WiFi.STA.reconnect();
-    } else if (fails <= 4) {
-      // WLAN komplett neu aufsetzen (wie beim Start: nur Station, kein Access Point, frische Konfiguration)
-      LOG_WRN("WiFi still down, restarting WiFi (attempt %d)", fails - 2);
-      WiFi.disconnect(true, false);
-      WiFi.softAPdisconnect(true);
-      WiFi.mode(WIFI_OFF);
-      vTaskDelay(pdMS_TO_TICKS(500));
-      startWifi(true);
-    } else if (!isCapturing || fails >= 40) {
-      // 75 s ohne Verbindung: Neustart wie bei einem Power-On (waehrend einer Aufnahme erst nach ca. 10 min)
-      doRestart("WiFi connection could not be restored");
-    } else if (fails % 4 == 0) {
-      LOG_WRN("WiFi down for %d s, restart postponed while recording", fails * 15);
-    }
-  }
-  wifiRetryHandle = NULL;
-  vTaskDelete(NULL);
-}
-
-static void startWifiRetry() {
-  if (wifiRetryHandle == NULL) xTaskCreate(wifiRetryTask, "wifiRetry", 8192, NULL, 1, &wifiRetryHandle);
 }
 
 void stopPing() {
