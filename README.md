@@ -43,6 +43,7 @@ Arduino-ESP32 core 4.0.0. In `ESP32-CAM_MJPEG2SD.h` the define `CAMERA_MODEL_DFR
 
 ### Version
 * This adaptation has its own version number `FORK_VER` (in `src/appGlobals.h`), independent of the original `APP_VER`. It is shown in the footer of the web page as `DFR x.y.z (s60 10.10.4)` and in the boot log. Increase it with every release.
+* **1.0.2**: WiFi diagnostics in the log: all access points with the configured SSID (BSSID, signal, channel), a list of all visible networks, the disconnect reason (e.g. `AUTH_FAIL`, `4WAY_HANDSHAKE_TIMEOUT`, `NO_AP_FOUND`) and the BSSID actually connected to.
 * **1.0.1**: fixes day/night flapping (the IR LED made the image brighter, which was detected as day, so IR, FPS and black/white switched every ~8 s): the brightness added by the IR LED is measured and subtracted, plus 3 % hysteresis and a 30 s minimum dwell time. SD card clock lowered from 40 to 20 MHz (sporadic `Failed to save to configs file` / unreadable files).
 * **1.0.0**: first numbered release. Night mode (black/white, night enhancement, night FPS limit), embedded web files, voice output buffering, WiFi retry task, WiFi modem sleep off. The experimental night sensor boost was removed again (no visible effect).
 

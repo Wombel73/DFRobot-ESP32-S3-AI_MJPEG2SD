@@ -447,6 +447,10 @@ static void wifiScan() {
     yield();
   }
   if (!found) LOG_WRN("SSID %s not seen in scan of %d networks", ST_SSID, n);
+  // Diagnose: alle sichtbaren Netze (auch mit anderem Namen), z.B. falls der Repeater unter anderer SSID sendet
+  for (int i = 0; i < n && i < 12; i++) {
+    LOG_INF("Scan %d: '%s' BSSID %s, %ld dBm, channel %d", i + 1, WiFi.SSID(i).c_str(), WiFi.BSSIDstr(i).c_str(), WiFi.RSSI(i), WiFi.channel(i));
+  }
   WiFi.scanDelete(); // Release heap allocated for scan results.
   vTaskDelay(1);
 }
