@@ -84,7 +84,8 @@ static bool prepSD_MMC() {
   pinMode(10, OUTPUT);
   digitalWrite(10, HIGH);
 #endif
-  res = SD_MMC.begin("/sdcard", use1bitMode, formatIfMountFailed, sdmmcFreq);
+  // nach einem SD-Ausfall nie formatieren
+  res = SD_MMC.begin("/sdcard", use1bitMode, formatIfMountFailed && !sdRecoveryBoot(), sdmmcFreq);
 #if defined(CAMERA_MODEL_AI_THINKER)
   pinMode(4, OUTPUT);
   digitalWrite(4, 0); // set lamp pin fully off as sd_mmc library still initialises pin 4 in 1 line mode
@@ -92,7 +93,10 @@ static bool prepSD_MMC() {
   if (res) {
     STORAGE.mkdir(DATA_DIR);
     infoSD();
-  } else LOG_WRN("SD card mount failed");
+  } else {
+    LOG_WRN("SD card mount failed");
+    if (sdRecoveryBoot()) sdRestart("SD-Karte nicht einbindbar"); // weiterer Versuch
+  }
 #endif
   return res;
 }

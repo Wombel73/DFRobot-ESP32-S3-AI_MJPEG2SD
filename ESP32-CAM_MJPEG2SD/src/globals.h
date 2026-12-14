@@ -161,6 +161,10 @@ esp_err_t extractHeaderVal(httpd_req_t *req, const char* variable, char* value, 
 esp_err_t extractQueryKeyVal(httpd_req_t *req, char* variable, char* value, size_t valueSize);
 esp_err_t fileHandler(httpd_req_t* req, bool download = false);
 void flush_log(bool andClose = false);
+// SD-Ueberwachung (sdMonitor.cpp)
+void sdMonitorStart();
+void sdRestart(const char* reason);
+bool sdRecoveryBoot();
 char* fmtSize (uint64_t sizeVal);
 void formatElapsedTime(char* timeStr, uint32_t timeVal, bool noDays = false);
 void formatHex(const char* inData, size_t inLen);

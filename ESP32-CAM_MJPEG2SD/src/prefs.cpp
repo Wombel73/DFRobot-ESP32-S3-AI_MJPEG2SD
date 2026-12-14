@@ -1046,6 +1046,11 @@ static bool checkConfigFile() {
     configs.clear();
   }
   file.close();
+  if (!goodFile && sdRecoveryBoot()) {
+    // nach einem SD-Ausfall nichts loeschen, sondern erneut versuchen
+    sdRestart("Konfiguration nicht lesbar");
+    return false;
+  }
   if (!goodFile) {
 #ifdef IS_ADBLOCKER
     // keep the user's custom block/allow list across a config reset
