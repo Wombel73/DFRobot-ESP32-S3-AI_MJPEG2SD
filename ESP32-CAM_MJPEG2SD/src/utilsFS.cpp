@@ -85,7 +85,7 @@ static bool prepSD_MMC() {
   digitalWrite(10, HIGH);
 #endif
   // nach einem SD-Ausfall nie formatieren
-  res = SD_MMC.begin("/sdcard", use1bitMode, formatIfMountFailed && !sdRecoveryBoot(), sdmmcFreq);
+  res = SD_MMC.begin("/sdcard", use1bitMode, formatIfMountFailed && !sdRecoveryBoot(), sdmmcFreq, 10); // 10 offene Dateien statt 5
 #if defined(CAMERA_MODEL_AI_THINKER)
   pinMode(4, OUTPUT);
   digitalWrite(4, 0); // set lamp pin fully off as sd_mmc library still initialises pin 4 in 1 line mode

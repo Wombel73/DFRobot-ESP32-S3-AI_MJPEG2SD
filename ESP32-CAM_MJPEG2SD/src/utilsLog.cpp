@@ -170,9 +170,10 @@ static const char* resetReasonText(esp_reset_reason_t r) {
 
 static void remote_log_init_SD() {
 #if (!CONFIG_IDF_TARGET_ESP32C3 && !CONFIG_IDF_TARGET_ESP32S2)
+  // schon offen: nicht erneut oeffnen, sonst geht bei jedem Aufruf ein Datei-Handle verloren
+  if (log_remote_fp != NULL) return;
   STORAGE.mkdir(DATA_DIR);
   // Open remote file
-  log_remote_fp = NULL;
   log_remote_fp = fopen("/sdcard" LOG_FILE_PATH, "a");
   if (log_remote_fp == NULL) {LOG_WRN("Failed to open SD log file %s", LOG_FILE_PATH);}
   else {

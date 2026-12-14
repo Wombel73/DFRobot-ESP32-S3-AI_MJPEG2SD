@@ -26,7 +26,7 @@
 #include "camera_pins.h"
 
 #define APP_VER "10.10.4"      // Version des Originalprojekts s60sc
-#define FORK_VER "1.1.1"       // Version dieser DFRobot-Anpassung (bei jeder Auslieferung erhoehen)
+#define FORK_VER "1.1.2"       // Version dieser DFRobot-Anpassung (bei jeder Auslieferung erhoehen)
 #define CFG_VER 48 // to determine if newer data files need to be loaded
 
 #if INCLUDE_DRONE // camDrone.cpp, opticalFlow.cpp, usbDS4.cpp
