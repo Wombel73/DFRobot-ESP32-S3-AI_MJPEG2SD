@@ -898,6 +898,264 @@
         width: calc(var(--buttonSize) * 6);
       }
 
+      /* ===== Moderne Oberflaeche (DFR 1.1.0): nur Darstellung, keine Funktionsaenderung ===== */
+      :root {
+        --pageBackground: #0b1220;
+        --pageText: #e7edf7;
+        --buttonReady: #2563eb;
+        --buttonActive: #0f766e;
+        --buttonHover: #1d4ed8;
+        --buttonText: #fff;
+        --buttonLabel: #dbeafe;
+        --itemInactive: #64748b;
+        --menuBackground: #111c2e;
+        --inputText: #e5edf8;
+        --inputBackground: #17263b;
+        --itemBorder: #2a3b55;
+        --alertMsg: #fbbf24;
+        --bodySize: 16px;
+        --ui-accent: #38bdf8;
+        --ui-card: #111c2e;
+        --ui-line: #2a3b55;
+      }
+      body {
+        font-family: Inter, "Segoe UI", system-ui, Arial, sans-serif !important;
+        background: radial-gradient(ellipse at top, #172b49 0, #0b1220 55%) fixed;
+        color: var(--pageText);
+        margin: 0;
+        padding-bottom: 72px; /* Platz fuer die feste Statusleiste */
+      }
+
+      /* --- Kopfleiste: Reiter links, Aktionen rechts --- */
+      .tab {
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px 16px;
+        padding: 10px 16px;
+        background: #0d1728;
+        border-bottom: 1px solid var(--ui-line);
+        overflow: visible;
+      }
+      .tab ul.navtop {
+        display: flex;
+        flex-wrap: nowrap;
+        align-items: center;
+        gap: 4px;
+        margin: 0;
+        padding: 4px;
+        border: 1px solid var(--ui-line);
+        border-radius: 12px;
+        background: #0b1424;
+      }
+      .tab ul.navtop li {
+        float: none;
+        display: flex;
+        align-items: center;
+      }
+      .tab > ul.navtop > button {
+        float: none;
+        margin: 0;
+        padding: 9px 14px;
+        border-radius: 9px;
+        background: transparent;
+        color: #b8c7dc;
+        font-size: .95rem;
+        white-space: nowrap;
+        flex: 0 0 auto;
+        max-width: 18rem;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .tab > ul.navtop > button:hover { background: #162540; color: #fff; }
+      .tab > ul.navtop > button.active {
+        background: #1d3556;
+        color: #fff;
+        box-shadow: inset 0 -3px var(--ui-accent);
+      }
+      section#main { display: block; margin-left: auto; }
+      nav#maintoolbar { display: block; overflow: visible; }
+      #maintoolbar ul.navtop { gap: 6px; }
+      #maintoolbar button {
+        float: none !important;
+        margin: 0;
+        padding: 9px 16px;
+        border-radius: 10px;
+        font-size: .95rem;
+        font-weight: 600;
+        white-space: nowrap;
+        background: #1e3a5f;
+      }
+      #maintoolbar button:hover { filter: brightness(1.15); }
+      #maintoolbar button.active { background: var(--buttonActive); box-shadow: 0 0 0 2px #5eead4; }
+      #maintoolbar button.disabled { opacity: .45; pointer-events: none; }
+      #forceRecord { background: #b91c1c !important; }
+      #forceRecord.active { background: var(--buttonActive) !important; }
+      #forceStream { background: #0f766e !important; }
+      #forceStream.active { background: #b45309 !important; }
+      #forcePlayback { background: #334155 !important; }
+      #maintoolbar .sep { width: 1px; height: 26px; margin: 0 4px; border: 0; background: var(--ui-line); }
+
+      /* --- Hauptbereich: Menue links, Bild rechts --- */
+      #mainPageIcons { flex: 0 0 auto; }
+      #content { flex-wrap: nowrap; align-items: flex-start; gap: 16px; padding: 14px 16px; }
+      #sidebar { width: auto; max-width: none; flex: 0 0 auto; }
+      #menu-container { gap: 10px; left: 0; top: 0; min-width: 0; min-height: 0; }
+      #menu-selector {
+        background: var(--ui-card);
+        border: 1px solid var(--ui-line);
+        border-radius: 14px;
+        padding: 6px;
+        height: auto;
+      }
+      .quick-nav {
+        border: 1px solid #344b69 !important;
+        border-radius: 10px !important;
+        background: #1b2b43 !important;
+      }
+      nav.quick-nav:hover { background: #24395a !important; }
+      .quick-nav.active { background: #0f766e !important; box-shadow: 0 0 0 2px #5eead4 !important; }
+      #menu-top { min-width: 0; }
+      /* Hinweis: nur das Kamera-Panel liegt in #menu-top, die uebrigen Panels sind Geschwister davon */
+      #menu-container nav.menu.panel {
+        width: 25rem;
+        max-width: 100%;
+        box-sizing: border-box;
+        min-width: 0;
+        min-height: 0 !important;
+        height: auto !important;
+        left: 0;
+        padding: 14px;
+        background: var(--ui-card);
+        border: 1px solid var(--ui-line);
+        border-radius: 14px !important;
+      }
+      figure { flex: 1 1 0; min-width: 0; margin: 0; }
+      #stream-container {
+        background: #050a12;
+        border: 1px solid #344b69 !important;
+        border-radius: 16px;
+        overflow: hidden;
+        box-shadow: 0 18px 50px #0008;
+        margin: 0 !important;
+      }
+      #stream { display: block; width: 100%; height: auto; max-height: calc(100vh - 190px); object-fit: contain; }
+      .iconSize { background: #1e3a5f !important; border: 1px solid #54708f; color: #fff !important; }
+
+      /* --- Einstellungs-Karten: Ueberschrift, Zeilen, Gruppen --- */
+      .nav-toggle {
+        font-size: 1.1rem;
+        font-weight: 700;
+        color: #eaf2ff;
+        margin: 0 0 12px;
+        padding: 2px 0 10px;
+        border-bottom: 1px solid var(--ui-line);
+      }
+      .input-group {
+        align-items: center;
+        margin: 0;
+        padding: 5px 2px;
+        border-bottom: 1px solid #1c2c44;
+      }
+      .input-group > label { min-width: 42%; color: #c9d6e8; }
+      nav.menu.panel .subheader {
+        margin: 20px 0 6px;
+        padding: 4px 0 4px 10px;
+        border-left: 3px solid var(--ui-accent);
+        font-style: normal;
+        font-weight: 700;
+        font-size: .8rem;
+        letter-spacing: .06em;
+        text-transform: uppercase;
+        color: #8fb4dc;
+      }
+      select, .selectField, input[type=number], input[type=text], input:not([type]) {
+        background: #17263b !important;
+        color: #e7edf7 !important;
+        border: 1px solid #3a506d !important;
+        border-radius: 8px;
+        padding: 0 8px;
+      }
+      select, .selectField { height: calc(var(--inputSize) * 1.9); }
+      select[size], select[multiple] { height: auto !important; padding: 4px; }
+      select[size] option { padding: 4px 8px; border-radius: 6px; }
+      input:not([type=range]):not([type=checkbox]):not([type=radio]) { height: calc(var(--inputSize) * 1.9); min-width: 0; }
+      input, select { accent-color: var(--ui-accent); box-sizing: border-box; }
+      .input-group .text { flex: 1 1 auto; min-width: 0; }
+      .input-group .text input { width: 100%; }
+      .addButtons button, #menu-top button {
+        display: inline-block;
+        margin: 4px 4px 4px 0;
+        padding: 6px 12px;
+        border-radius: 8px;
+        font-weight: 600;
+      }
+      /* Reiter Log / Konfiguration: Rand, auf schmalen Bildschirmen seitlich scrollbar */
+      #ShowLog, #EditConfig, #DeviceHub { padding: 0 16px 16px; overflow-x: auto; }
+      #appLog { box-sizing: border-box; max-width: 100%; border-radius: 10px; }
+      .pin-menu { opacity: .6; }
+      .pin-menu:hover { opacity: 1; }
+
+      /* --- Statusleiste unten: eine Zeile, auf dem Handy seitlich scrollbar --- */
+      section#footer {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        width: auto;
+        min-width: 0;
+        z-index: 20;
+        flex-wrap: nowrap;
+        justify-content: flex-start;
+        gap: 6px;
+        overflow-x: auto;
+        padding: 6px 12px;
+        background: #0d1728;
+        border: 0;
+        border-top: 1px solid var(--ui-line);
+        border-radius: 0;
+        color: #aebed3;
+      }
+      section#footer .info-group { flex: 0 0 auto; margin: 0; padding: 2px 12px; min-width: 5.5rem; border-right: 1px solid #1c2c44; }
+      section#footer .info-group:last-child { border-right: 0; }
+      section#footer .info-group label { font-size: .65rem; text-transform: uppercase; letter-spacing: .04em; }
+      section#footer .info { font-size: .8rem; color: #e7edf7; white-space: nowrap; }
+
+      /* --- Handy / schmale Fenster --- */
+      @media (max-width: 850px) {
+        html, body { overflow-x: hidden; }
+        .tab { flex-direction: column; align-items: stretch; padding: 8px 10px; gap: 8px; }
+        .tab > ul.navtop, section#main, nav#maintoolbar { min-width: 0; max-width: 100%; box-sizing: border-box; }
+        .tab > ul.navtop { overflow-x: auto; }
+        section#main { margin-left: 0; }
+        #maintoolbar ul.navtop { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 6px; }
+        #maintoolbar ul.navtop li { display: block; }
+        #maintoolbar ul.navtop li:has(> .sep), #maintoolbar ul.navtop li:has(> #recording-indicator) { display: none; }
+        #maintoolbar button { width: 100%; padding: 12px 8px; }
+        #content { flex-direction: column; gap: 12px; padding: 10px; }
+        figure { order: -1; width: 100%; flex: 0 0 auto; }
+        #stream { max-height: 60vh; }
+        #mainPageIcons, #sidebar { width: 100%; }
+        #menu-container, #menu-container.menu-pinned { flex-direction: column; gap: 10px; }
+        #menu-selector, #menu-selector.menu-pinned {
+          display: flex;
+          flex-direction: row;
+          align-items: center;
+          gap: 6px;
+          width: 100%;
+          height: auto;
+          float: none;
+          overflow-x: auto;
+          padding: 6px;
+          box-sizing: border-box;
+        }
+        #menu-selector .quick-nav { flex: 0 0 auto; margin: 0; }
+        #menu-top, #menu-top.menu-pinned { width: 100%; float: none; display: block; }
+        #menu-container nav.menu.panel { width: 100%; }
+        .pin-menu { display: none; }
+        .input-group > label { min-width: 38%; }
+        input:not([type=range]):not([type=checkbox]):not([type=radio]) { min-width: 0; }
+      }
     </style>
   </head>
 
@@ -1010,13 +1268,6 @@
                         <option value="6">6 fps</option>
                         <option value="8">8 fps</option>
                         <option value="10">10 fps</option>
-                      </select>
-                    </div>
-                    <div class="input-group" id="nightBoost-group">
-                      <label for="nightBoost">Night sensor boost (experimental)</label>
-                      <select id="nightBoost" class="selectField">
-                        <option value="0" selected="selected">Off</option>
-                        <option value="1">On at night</option>
                       </select>
                     </div>
                   </div>

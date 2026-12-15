@@ -442,8 +442,11 @@ static bool startWifi(bool firstcall = true) { // firstcall: true on initial inv
       } else {
         LOG_WRN("STA bandwidth configuration error: 0x%X\n", err_sta);
       }
-      // DFR1154: Kamera ist dauerversorgt und streamt -> WLAN-Modemschlaf immer aus (sonst Ping 600-1400 ms, Verbindungsabbrueche)
-      WiFi.setSleep(false);
+#ifdef NO_WIFI_SLEEP
+      WiFi.setSleep(false); // Disable Power Saving depending on app
+#else
+      WiFi.setSleep(true); // Setup modem sleep to configure association latency(Options: true/WIFI_PS_MIN_MODEM - for energy efficiency, false/WIFI_PS_NONE - for stable ping.
+#endif
       // Set the Wi-Fi transmit power(range vs energy efficiency). Options: WIFI_POWER_19_5dBm, WIFI_POWER_15dBm, WIFI_POWER_8_5dBm, WIFI_POWER_2dBm, etc
       wifiPower ? WiFi.setTxPower(WIFI_POWER_19_5dBm) : WiFi.setTxPower(WIFI_POWER_15dBm);
       WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN); // Options: WIFI_FAST_SCAN or WIFI_ALL_CHANNEL_SCAN; fast vs reliable - helps with hopping STA

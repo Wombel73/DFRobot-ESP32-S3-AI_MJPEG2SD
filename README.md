@@ -40,7 +40,19 @@ Arduino-ESP32 core 4.0.0. In `ESP32-CAM_MJPEG2SD.h` the define `CAMERA_MODEL_DFR
 * **Black/white at night:** new setting `bwMode` (Off / Always / Night only, default Night only). When active, the frame is reduced to luma and encoded as a neutral grey JPEG. This removes colour noise and false colours under IR light. It is deliberately a normal 3-component JPEG, because the decoder used by motion detection cannot read single-component (grayscale) JPEGs. Uses the existing night detection (Night Switch).
 * **Night enhancement** (`nightEnh`): applies to the black/white image. *Auto levels* stretches the used brightness range and lifts mid tones, *Levels + denoise* additionally averages static image areas over several frames (motion adaptive, moving objects are not smeared). Black/white, Night enhancement and Night FPS limit are set in the Camera Control panel next to Resolution.
 * **Night FPS limit** (`nightFPS`, default 4, 0 = off): while night is detected the frame rate is limited to this value (only if it is lower than the configured FPS) and restored by day. Gives the capture task more time per frame and makes recordings smaller. AVI playback speed uses the actual recorded rate, as before.
-* **Night sensor boost (experimental, GC2145)** (`nightBoost`, default Off): the stock esp32-camera driver has no gain/exposure control for the GC2145 (the web page sliders are dummies). With this option the sensor AEC registers (page 1: target luminance 0x13, max exposure level, max gain of that level) are raised at night and restored by day. The old and new register values are logged.
+
+### Version
+* This adaptation has its own version number `FORK_VER` (in `src/appGlobals.h`), independent of the original `APP_VER`. It is shown in the footer of the web page as `DFR x.y.z (s60 10.10.4)` and in the boot log. Increase it with every release.
+* **1.1.2**: fixes `errno 23` (too many open files): the SD log file was opened again on every call without closing the old handle. It is now opened only once, and the SD card allows 10 open files instead of 5.
+* **1.1.1**: merge of the web interface 1.1.0 with the SD monitor 1.0.8.
+* **1.0.8**: SD monitor (`sdMonitor.cpp`): every 30 s a test file is written, synced and read back. After 3 failures in a row, or a hanging access (about 2 min), the board restarts. After such a restart the card is never formatted and `/data` is not deleted. At most 3 restarts in a row, then only a warning.
+* **1.0.5**: the reason of the last reset (`Last reset reason: Power on / BROWNOUT / Task watchdog / Exception/panic ...`) is written to the SD log file right after `Opened SD file for logging`.
+* **1.1.0**: modern dark web interface (CSS only, no functional change): new top bar with tabs and action buttons, card style settings panels with section headings, phone layout (stream first, horizontal icon bar, full width panels, 2x2 action buttons), one line status bar at the bottom.
+* **1.0.4**: WiFi code (`wifiEth.cpp`) is back to the unmodified original of s60sc 10.10.4. This removes the WiFi retry/self-healing (1.0.3), the WiFi diagnostics (1.0.2) and the modem sleep change. Everything else stays.
+* **1.0.3**: WiFi self healing. If the connection cannot be established (observed: `ASSOC_EXPIRE` towards a repeater, after which all simple retries also failed while a fresh boot connects), the retry task escalates: 2 x `reconnect`, then 2 x full WiFi restart (station only, as at boot), then a reboot after about 75 s (during a recording only after about 10 min). Not active while a client is connected to the setup access point.
+* **1.0.2**: WiFi diagnostics in the log: all access points with the configured SSID (BSSID, signal, channel), a list of all visible networks, the disconnect reason (e.g. `AUTH_FAIL`, `4WAY_HANDSHAKE_TIMEOUT`, `NO_AP_FOUND`) and the BSSID actually connected to.
+* **1.0.1**: fixes day/night flapping (the IR LED made the image brighter, which was detected as day, so IR, FPS and black/white switched every ~8 s): the brightness added by the IR LED is measured and subtracted, plus 3 % hysteresis and a 30 s minimum dwell time. SD card clock lowered from 40 to 20 MHz (sporadic `Failed to save to configs file` / unreadable files).
+* **1.0.0**: first numbered release. Night mode (black/white, night enhancement, night FPS limit), embedded web files, voice output buffering, WiFi retry task, WiFi modem sleep off. The experimental night sensor boost was removed again (no visible effect).
 
 ### Audio
 * Microphone (PDM): DC blocker and diagnostic output.
@@ -54,6 +66,7 @@ Arduino-ESP32 core 4.0.0. In `ESP32-CAM_MJPEG2SD.h` the define `CAMERA_MODEL_DFR
 ### Network and stability
 * The WiFi setup page on first start (camera access point, choose network and password) is shown as long as no router is configured.
 * WiFi modem sleep is always off (the stock default was on). Modem sleep caused ping times of 600-1400 ms and dropouts while streaming.
+* If the first WiFi connection after boot fails (e.g. camera moved to a repeater with the same SSID that needs longer to join), the camera now keeps retrying every 15 s instead of staying in access point mode until restart. Initial connect timeout raised from 5 s to 10 s.
 * No restart loop any more when the web files cannot be downloaded.
 * Corrected status after a WiFi connection attempt, so the access point no longer always starts.
 * If a network cable is plugged in after a WiFi fallback, the device restarts and runs over Ethernet.

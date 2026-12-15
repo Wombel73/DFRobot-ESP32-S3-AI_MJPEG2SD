@@ -85,31 +85,51 @@ bool isNight(uint8_t nightSwitch) {
   // or for switching relay if enabled
   static bool nightTime = false;
   static uint16_t nightCnt = 0;
+  static uint32_t lastChange = 0;
+  const uint32_t IR_SETTLE_MS = 4000;   // Zeit bis die Belichtung nach dem Einschalten der IR-LED eingeschwungen ist
+  const uint32_t MIN_DWELL_MS = 30000;  // Mindestdauer eines Zustands (verhindert schnelles Hin- und Herschalten)
+  const uint8_t DAY_MARGIN = 3;         // Hysterese in % fuer den Wechsel zurueck auf Tag
+
+  uint8_t light = lightLevel;
+  if (irLedOn) {
+    // Die IR-LED macht das Bild heller, das darf nicht als Tag erkannt werden (Rueckkopplung)
+    if (irDeltaPending) {
+      if (millis() - irOnMillis < IR_SETTLE_MS) return nightTime; // abwarten, Zustand beibehalten
+      irLightDelta = lightLevel > lightBeforeIR ? lightLevel - lightBeforeIR : 0;
+      irDeltaPending = false;
+      LOG_INF("IR LED adds %u%% light (%u%% -> %u%%)", irLightDelta, lightBeforeIR, lightLevel);
+    }
+    light = lightLevel > irLightDelta ? lightLevel - irLightDelta : 0;
+  }
+
+  bool dwellOk = (lastChange == 0) || (millis() - lastChange >= MIN_DWELL_MS);
   if (nightTime) {
-    if (lightLevel > nightSwitch) {
+    if (light > nightSwitch + DAY_MARGIN) {
       // light image
       if (nightCnt > 0) nightCnt--;
       // signal day time after given sequence of light frames
-      if (nightCnt == 0) {
+      if (nightCnt == 0 && dwellOk) {
         nightTime = false;
+        lastChange = millis();
         LOG_INF("Day time");
       }
-    }
+    } else if (nightCnt < detectNightFrames) nightCnt++; // noch dunkel: Zaehler wieder auffuellen
   } else {
-    if (lightLevel < nightSwitch) {
+    if (light < nightSwitch) {
       // dark image
       nightCnt++;
       // signal night time after given sequence of dark frames
-      if (nightCnt > detectNightFrames) {
-        nightTime = true;     
-        nightCnt = detectNightFrames;           
-        LOG_INF("Night time"); 
+      if (nightCnt > detectNightFrames && dwellOk) {
+        nightTime = true;
+        nightCnt = detectNightFrames;
+        lastChange = millis();
+        LOG_INF("Night time");
       }
     } else {
       // back to light while not yet in nightTime: reset counter
       if (nightCnt > 0) nightCnt--;
     }
-  } 
+  }
   return nightTime;
 }
 

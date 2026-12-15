@@ -25,8 +25,9 @@
 #endif
 #include "camera_pins.h"
 
-#define APP_VER "10.10.4"
-#define CFG_VER 47 // to determine if newer data files need to be loaded
+#define APP_VER "10.10.4"      // Version des Originalprojekts s60sc
+#define FORK_VER "1.1.2"       // Version dieser DFRobot-Anpassung (bei jeder Auslieferung erhoehen)
+#define CFG_VER 48 // to determine if newer data files need to be loaded
 
 #if INCLUDE_DRONE // camDrone.cpp, opticalFlow.cpp, usbDS4.cpp
 //// #define ESPNOW_RECEIVER  // comment out to use USB DS4 on MJPEG2SD device for testing rather than via ESP-NOW
@@ -349,6 +350,11 @@ extern uint8_t FPS;
 extern uint8_t fsizePtr; // index to frameData[] for record
 extern std::atomic<bool> isCapturing;
 extern uint8_t lightLevel;
+extern bool irLedOn;            // IR-LED ist an
+extern uint8_t irLightDelta;    // gelernter Helligkeitszuwachs (%) durch die IR-LED
+extern uint8_t lightBeforeIR;   // Helligkeit unmittelbar vor dem Einschalten der IR-LED
+extern uint32_t irOnMillis;     // Zeitpunkt des Einschaltens der IR-LED
+extern bool irDeltaPending;     // IR-Zuwachs muss noch gemessen werden
 extern uint8_t lampLevel;  
 extern int micGain;
 extern int8_t ampVol;
@@ -380,8 +386,6 @@ extern uint8_t irMode; // IR LED: 0 = off, 1 = on, 2 = on at night
 extern uint8_t bwMode; // black/white image: 0 = off, 1 = always, 2 = at night
 extern uint8_t nightFPS; // FPS limit at night, 0 = off
 void nightFpsApply();
-extern uint8_t nightBoost; // GC2145 night sensor boost: 0 = off, 1 = on at night
-void nightSensorApply();
 extern uint8_t nightEnh; // night enhancement of b/w image: 0 = off, 1 = auto levels, 2 = auto levels + denoise
 void irApply();
 #endif

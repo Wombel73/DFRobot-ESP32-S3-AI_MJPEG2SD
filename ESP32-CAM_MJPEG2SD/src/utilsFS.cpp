@@ -27,6 +27,9 @@ int sdFreeSpaceMode = 1; // 0 - No Check, 1 - Delete oldest dir, 2 - Upload olde
 bool formatIfMountFailed = true; // Auto format the file system if mount failed. Set to false to not auto format.
 static bool use1bitMode = true;
 #if (!CONFIG_IDF_TARGET_ESP32C3 && !CONFIG_IDF_TARGET_ESP32S2)
+// DFR1154: 40 MHz fuehrte zu sporadischen SD-Fehlern (Config speichern, Dateien oeffnen) -> 20 MHz
+#undef BOARD_MAX_SDMMC_FREQ
+#define BOARD_MAX_SDMMC_FREQ 20000
 static int sdmmcFreq = BOARD_MAX_SDMMC_FREQ; // board specific default SD_MMC speed
 #endif
 
@@ -81,7 +84,8 @@ static bool prepSD_MMC() {
   pinMode(10, OUTPUT);
   digitalWrite(10, HIGH);
 #endif
-  res = SD_MMC.begin("/sdcard", use1bitMode, formatIfMountFailed, sdmmcFreq);
+  // nach einem SD-Ausfall nie formatieren
+  res = SD_MMC.begin("/sdcard", use1bitMode, formatIfMountFailed && !sdRecoveryBoot(), sdmmcFreq, 10); // 10 offene Dateien statt 5
 #if defined(CAMERA_MODEL_AI_THINKER)
   pinMode(4, OUTPUT);
   digitalWrite(4, 0); // set lamp pin fully off as sd_mmc library still initialises pin 4 in 1 line mode
@@ -89,7 +93,10 @@ static bool prepSD_MMC() {
   if (res) {
     STORAGE.mkdir(DATA_DIR);
     infoSD();
-  } else LOG_WRN("SD card mount failed");
+  } else {
+    LOG_WRN("SD card mount failed");
+    if (sdRecoveryBoot()) sdRestart("SD-Karte nicht einbindbar"); // weiterer Versuch
+  }
 #endif
   return res;
 }

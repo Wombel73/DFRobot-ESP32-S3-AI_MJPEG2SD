@@ -152,16 +152,34 @@ void flush_log(bool andClose) {
   }  
 }
 
+// Grund des letzten Neustarts als Text (wird ins SD-Log geschrieben, die ersten Startzeilen landen sonst nicht dort)
+static const char* resetReasonText(esp_reset_reason_t r) {
+  switch (r) {
+    case ESP_RST_POWERON: return "Power on";
+    case ESP_RST_EXT: return "External pin";
+    case ESP_RST_SW: return "Software restart (esp_restart)";
+    case ESP_RST_PANIC: return "Exception/panic (crash)";
+    case ESP_RST_INT_WDT: return "Interrupt watchdog";
+    case ESP_RST_TASK_WDT: return "Task watchdog";
+    case ESP_RST_WDT: return "Other watchdog";
+    case ESP_RST_DEEPSLEEP: return "After deep sleep";
+    case ESP_RST_BROWNOUT: return "BROWNOUT (supply voltage dip)";
+    default: return "Unknown";
+  }
+}
+
 static void remote_log_init_SD() {
 #if (!CONFIG_IDF_TARGET_ESP32C3 && !CONFIG_IDF_TARGET_ESP32S2)
+  // schon offen: nicht erneut oeffnen, sonst geht bei jedem Aufruf ein Datei-Handle verloren
+  if (log_remote_fp != NULL) return;
   STORAGE.mkdir(DATA_DIR);
   // Open remote file
-  log_remote_fp = NULL;
   log_remote_fp = fopen("/sdcard" LOG_FILE_PATH, "a");
   if (log_remote_fp == NULL) {LOG_WRN("Failed to open SD log file %s", LOG_FILE_PATH);}
   else {
     logLine();
     LOG_INF("Opened SD file for logging");
+    LOG_INF("Last reset reason: %s", resetReasonText(esp_reset_reason()));
   }
 #endif
 }
@@ -820,7 +838,7 @@ bool logSetup() {
 
     s_free_q = fq;  // enables producer
 
-    LOG_RAW("\n\n=============== %s %s ===============\n", APP_NAME, APP_VER);
+    LOG_RAW("\n\n=============== %s %s, DFR %s ===============\n", APP_NAME, APP_VER, FORK_VER);
     LOG_INF("Setup RAM based log, size %u, starting from %u", RAM_LOG_LEN, mlogEnd);
     wakeupResetReason();
     boardInfo();
