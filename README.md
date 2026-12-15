@@ -46,13 +46,7 @@ Arduino-ESP32 core 4.0.0. In `ESP32-CAM_MJPEG2SD.h` the define `CAMERA_MODEL_DFR
 * **1.1.2**: fixes `errno 23` (too many open files): the SD log file was opened again on every call without closing the old handle. It is now opened only once, and the SD card allows 10 open files instead of 5.
 * **1.1.1**: merge of the web interface 1.1.0 with the SD monitor 1.0.8.
 * **1.0.8**: SD monitor (`sdMonitor.cpp`): every 30 s a test file is written, synced and read back. After 3 failures in a row, or a hanging access (about 2 min), the board restarts. After such a restart the card is never formatted and `/data` is not deleted. At most 3 restarts in a row, then only a warning.
-* **1.0.5**: the reason of the last reset (`Last reset reason: Power on / BROWNOUT / Task watchdog / Exception/panic ...`) is written to the SD log file right after `Opened SD file for logging`.
 * **1.1.0**: modern dark web interface (CSS only, no functional change): new top bar with tabs and action buttons, card style settings panels with section headings, phone layout (stream first, horizontal icon bar, full width panels, 2x2 action buttons), one line status bar at the bottom.
-* **1.0.4**: WiFi code (`wifiEth.cpp`) is back to the unmodified original of s60sc 10.10.4. This removes the WiFi retry/self-healing (1.0.3), the WiFi diagnostics (1.0.2) and the modem sleep change. Everything else stays.
-* **1.0.3**: WiFi self healing. If the connection cannot be established (observed: `ASSOC_EXPIRE` towards a repeater, after which all simple retries also failed while a fresh boot connects), the retry task escalates: 2 x `reconnect`, then 2 x full WiFi restart (station only, as at boot), then a reboot after about 75 s (during a recording only after about 10 min). Not active while a client is connected to the setup access point.
-* **1.0.2**: WiFi diagnostics in the log: all access points with the configured SSID (BSSID, signal, channel), a list of all visible networks, the disconnect reason (e.g. `AUTH_FAIL`, `4WAY_HANDSHAKE_TIMEOUT`, `NO_AP_FOUND`) and the BSSID actually connected to.
-* **1.0.1**: fixes day/night flapping (the IR LED made the image brighter, which was detected as day, so IR, FPS and black/white switched every ~8 s): the brightness added by the IR LED is measured and subtracted, plus 3 % hysteresis and a 30 s minimum dwell time. SD card clock lowered from 40 to 20 MHz (sporadic `Failed to save to configs file` / unreadable files).
-* **1.0.0**: first numbered release. Night mode (black/white, night enhancement, night FPS limit), embedded web files, voice output buffering, WiFi retry task, WiFi modem sleep off. The experimental night sensor boost was removed again (no visible effect).
 
 ### Audio
 * Microphone (PDM): DC blocker and diagnostic output.
