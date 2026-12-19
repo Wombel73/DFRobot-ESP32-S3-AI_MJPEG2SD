@@ -26,8 +26,10 @@
 #include "camera_pins.h"
 
 #define APP_VER "10.10.4"      // Version des Originalprojekts s60sc
-#define FORK_VER "1.1.2"       // Version dieser DFRobot-Anpassung (bei jeder Auslieferung erhoehen)
-#define CFG_VER 48 // to determine if newer data files need to be loaded
+#define FORK_VER "1.1.5"       // Version dieser DFRobot-Anpassung (bei jeder Auslieferung erhoehen)
+#define CFG_VER 50 // to determine if newer data files need to be loaded
+extern char camUnsup[200];
+#define NO_WIFI_SLEEP // WLAN-Modem-Sleep aus (WiFi.setSleep(false)), wie im Original ab 10.10.5
 
 #if INCLUDE_DRONE // camDrone.cpp, opticalFlow.cpp, usbDS4.cpp
 //// #define ESPNOW_RECEIVER  // comment out to use USB DS4 on MJPEG2SD device for testing rather than via ESP-NOW
@@ -385,6 +387,7 @@ extern framesize_t camInitFS;
 extern uint8_t irMode; // IR LED: 0 = off, 1 = on, 2 = on at night
 extern uint8_t bwMode; // black/white image: 0 = off, 1 = always, 2 = at night
 extern uint8_t nightFPS; // FPS limit at night, 0 = off
+extern uint8_t nightMotion; // motion detection at night: 0 = off, 1 = on
 void nightFpsApply();
 extern uint8_t nightEnh; // night enhancement of b/w image: 0 = off, 1 = auto levels, 2 = auto levels + denoise
 void irApply();

@@ -30,9 +30,11 @@
 
 #define INACTIVE_COLOR 96 // color for inactive motion pixel
 #define JPEG_QUAL 80 // % quality for generated motion detect jpeg
+#define IR_SWITCH_PAUSE_MS 4000 // Erkennung pausiert nach dem Schalten der IR-LED (nur bei Nachterkennung)
   
 // motion recording parameters
 bool dbgMotion = false;
+uint8_t nightMotion = 0; // 0 = bei Nacht keine Bewegungserkennung (wie Original), 1 = auch bei Nacht
 int detectMotionFrames = 5; // min sequence of changed frames to confirm motion 
 int detectNightFrames = 10; // frames of sequential darkness to avoid spurious day / night switching
 // define region of interest, ie exclude top and bottom of image from movement detection if required
@@ -532,6 +534,18 @@ static MotionAnalysisResult analyzeMotionFrame(
 
     bool isDbg = dbgMotion && (changeMap != nullptr); // Flag indicating if debug visualization is active
 
+    // Mittlere Helligkeitsaenderung des ganzen Bildes (Wolken, Lampe, Belichtungsregelung),
+    // wird beim Pixelvergleich abgezogen
+    // nur bei Nacht mit aktiver Nacht-Erkennung, sonst bleibt der Vergleich wie im Original
+    int lightShift = 0;
+    if (nightTime && nightMotion) {
+        const size_t pixelCount = RESIZE_DIM * RESIZE_DIM;
+        int32_t diffSum = 0;
+        for (size_t i = 0; i < pixelCount * colorDepth; ++i)
+            diffSum += static_cast<int>(currBuff[i]) - static_cast<int>(prevBuff[i]);
+        lightShift = diffSum / static_cast<int32_t>(pixelCount * colorDepth);
+    }
+
     // Set up display image for motion tracking debug
     if (colorDepth == GRAYSCALE_BYTES) { 
         // --- GRAYSCALE PATH --- (8-bit per pixel processing)
@@ -554,7 +568,7 @@ static MotionAnalysisResult analyzeMotionFrame(
                         const uint8_t prevPix = prevRow[x];
                         currSum += currPix;
 
-                        const int diff = static_cast<int>(currPix) - static_cast<int>(prevPix);
+                        const int diff = static_cast<int>(currPix) - static_cast<int>(prevPix) - lightShift;
                         sad += static_cast<uint32_t>(diff < 0 ? -diff : diff);
                         ++pixelsInBlock;
                     }
@@ -643,7 +657,7 @@ static MotionAnalysisResult analyzeMotionFrame(
 
                         blockCurrRgbSum += currSum;
 
-                        const int diff = static_cast<int>(currPix) - static_cast<int>(prevPix);
+                        const int diff = static_cast<int>(currPix) - static_cast<int>(prevPix) - lightShift;
                         sad += static_cast<uint32_t>(diff < 0 ? -diff : diff);
                         ++pixelsInBlock;
                     }
@@ -960,10 +974,23 @@ bool checkMotion(camera_fb_t* fb, bool motionStatus, bool lightLevelOnly) {
         return false; // no motion checking, only calc of light level
     }
     
-    if (!dbgMotion) {
+    // nach dem Schalten der IR-LED aendert sich das Bild stark: kurz nicht bewerten,
+    // eine laufende Aufnahme bleibt dabei bestehen
+    static bool lastIrOn = false;
+    static bool irPause = false;
+    static uint32_t irSwitchMillis = 0;
+    if (irLedOn != lastIrOn) {
+        lastIrOn = irLedOn;
+        irSwitchMillis = millis();
+        irPause = nightMotion != 0; // nur wenn die Nacht-Erkennung aktiv ist
+    }
+    if (irPause && millis() - irSwitchMillis >= IR_SWITCH_PAUSE_MS) irPause = false;
+    const bool nightBlocked = !nightMotion && nightTime;
+
+    if (!dbgMotion && !irPause) {
         // normal motion detection
         dTime = millis(); 
-        if (!nightTime && analysis.changeCount > analysis.moveThreshold) {
+        if (!nightBlocked && analysis.changeCount > analysis.moveThreshold) {
             LOG_VRB("### Change detected");
             motionCnt++; // number of consecutive changes
             // need minimum sequence of changes to signal valid movement
@@ -1018,7 +1045,7 @@ bool checkMotion(camera_fb_t* fb, bool motionStatus, bool lightLevelOnly) {
     }
     LOG_VRB("============================"); 
     // motionStatus indicates whether motion previously ongoing or not
-    return nightTime ? false : motionStatus; 
+    return nightBlocked ? false : motionStatus; 
 }
 
 /*****************************************************************************************************/

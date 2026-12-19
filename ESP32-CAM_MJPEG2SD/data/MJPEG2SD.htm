@@ -1270,6 +1270,13 @@
                         <option value="10">10 fps</option>
                       </select>
                     </div>
+                    <div class="input-group" id="nightMotion-group">
+                      <label for="nightMotion">Night motion detection</label>
+                      <select id="nightMotion" class="selectField">
+                        <option value="0" selected="selected">Off</option>
+                        <option value="1">On</option>
+                      </select>
+                    </div>
                   </div>
                   <div class="input-group" id="fps-group">
                       <label for="fps">FPS</label>
@@ -2081,6 +2088,7 @@
           else if (key == "Audconfig") { doLoadStatus = false; getConfig("01234567"); }
           else if (key == "Ethconfig") { doLoadStatus = false; getConfig("0123456789"); }
           else if (key == "camModel") customButtons(key, value);
+          else if (key == "camUnsup") { hideUnsupported(value); return; }
           else if (key == "delete" || key == "uploadMove" || key == "upload") sdFile(key, value);
           else if (key == 'timezoneSel') fromUser = setTz(value);
           else if (key == "framesize") fromUser = setFrameSize(key, value, fromUser);
@@ -2136,6 +2144,19 @@
       }
 
       /************** menu functions ****************/
+
+      function hideUnsupported(list) {
+        // Regler ausblenden, die der Kameratreiber nicht unterstuetzt (Liste kommt von der Firmware)
+        String(list).split(',').forEach(name => {
+          if (!name) return;
+          const g = document.getElementById(name + '-group');
+          if (g) hide(g);
+          else {
+            const el = document.getElementById(name);
+            if (el && el.closest('.input-group')) hide(el.closest('.input-group'));
+          }
+        });
+      }
 
       function customButtons(key, value) {
         // update camera button text

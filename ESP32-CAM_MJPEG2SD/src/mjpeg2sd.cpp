@@ -12,6 +12,7 @@
 
 // ---- GC2145: Sensor liefert kein JPEG, daher Umwandlung per Software ----
 #include "img_converters.h"
+#define GC_JPEG_QUALITY_NIGHT 45 // Nachtbild (rauschende IR-Aufnahme): etwas niedrigere Qualitaet, schnellere Kodierung
 #define GC_JPEG_QUALITY 55   // 1-100, optimiert fuer GC2145 (schnellere SW-JPEG-Codierung ohne WDT-Stall)
 #define DFR_IR_PIN 47
 framesize_t camInitFS = FRAMESIZE_VGA; // GC2145 (RGB565): Aufloesung wird beim Kamerastart fest gewaehlt (VGA oder XGA)
@@ -67,35 +68,63 @@ static void updateGreyLut() {
 // (high byte first). A grey RGB888 frame is encoded as a normal 3 component JPEG with flat chroma, because the
 // JPEG decoder used by motion detection cannot read single component (grayscale) JPEGs.
 // enh: 0 = plain luma, 1 = auto levels, 2 = auto levels + motion adaptive temporal denoise
+// Gewicht des zeitlichen Entrauschens (x256) je Helligkeitsunterschied 0..255:
+// statische Bereiche 0.25 .. bewegte Bereiche 1.0 (als Tabelle statt Rechnung pro Pixel)
+static uint16_t denoiseAlpha[256];
+static bool denoiseAlphaInit = false;
+
 static void rgb565ToGreyRgb888(const uint8_t* src, uint8_t* dst, size_t pixels, uint8_t enh) {
-  bool denoise = (enh >= 2) && prevGrey != NULL;
-  bool useLut = (enh >= 1) && greyLutValid;
-  if (enh >= 1) memset(greyHist, 0, sizeof(greyHist));
-  for (size_t i = 0; i < pixels; i++) {
-    uint8_t hb = *src++;
-    uint8_t lb = *src++;
-    uint16_t r = hb & 0xF8;
-    uint16_t g = ((hb & 0x07) << 5) | ((lb & 0xE0) >> 3);
-    uint16_t b = (lb & 0x1F) << 3;
+  // v1.1.5: schlankere Schleife - Tabelle fuer das Entrauschen, Histogramm nur von jedem 4. Pixel,
+  // 4 Pixel pro Durchlauf mit 32-Bit-Schreibzugriffen (Ergebnis ist inhaltlich wie vorher)
+  if (!denoiseAlphaInit) {
+    for (int d = 0; d < 256; d++) denoiseAlpha[d] = d < 16 ? 64 : (d >= 40 ? 256 : 64 + (d - 16) * 8);
+    denoiseAlphaInit = true;
+  }
+  const bool denoise = (enh >= 2) && prevGrey != NULL;
+  const bool tempo = denoise && prevGreyValid; // Vergleich mit dem Vorbild moeglich
+  const bool useLut = (enh >= 1) && greyLutValid;
+  const bool hist = enh >= 1;
+  if (hist) memset(greyHist, 0, sizeof(greyHist));
+  const uint8_t* lut = greyLut;
+  uint8_t* pg = prevGrey;
+  auto lumaAt = [&](size_t idx) -> int {
+    const uint8_t* p = src + (idx << 1);
+    uint16_t r = p[0] & 0xF8;
+    uint16_t g = ((p[0] & 0x07) << 5) | ((p[1] & 0xE0) >> 3);
+    uint16_t b = (p[1] & 0x1F) << 3;
     int y = (77 * r + 150 * g + 29 * b) >> 8;
     if (denoise) {
       // static areas are averaged with the previous frame, moving areas keep the new frame
-      if (prevGreyValid) {
-        int pv = prevGrey[i];
+      if (tempo) {
+        int pv = pg[idx];
         int d = y > pv ? y - pv : pv - y;
-        int a = d < 16 ? 64 : (d >= 40 ? 256 : 64 + (d - 16) * 8); // 0.25 .. 1.0 (x256)
-        y = pv + (((y - pv) * a) >> 8);
+        y = pv + (((y - pv) * (int)denoiseAlpha[d]) >> 8);
       }
-      prevGrey[i] = (uint8_t)y;
+      pg[idx] = (uint8_t)y;
     }
-    if (enh >= 1) greyHist[y]++;
-    uint8_t o = useLut ? greyLut[y] : (uint8_t)y;
-    *dst++ = o;
-    *dst++ = o;
-    *dst++ = o;
+    return y;
+  };
+  size_t i = 0;
+  uint32_t* d32 = (uint32_t*)dst;
+  for (; i + 4 <= pixels; i += 4) {
+    int y0 = lumaAt(i), y1 = lumaAt(i + 1), y2 = lumaAt(i + 2), y3 = lumaAt(i + 3);
+    if (hist) greyHist[y0]++; // Stichprobe: jedes 4. Pixel genuegt fuer die Auto-Levels
+    uint32_t o0 = useLut ? lut[y0] : y0, o1 = useLut ? lut[y1] : y1;
+    uint32_t o2 = useLut ? lut[y2] : y2, o3 = useLut ? lut[y3] : y3;
+    // Bytefolge o0 o0 o0 o1 | o1 o1 o2 o2 | o2 o3 o3 o3 (little endian)
+    *d32++ = o0 | (o0 << 8) | (o0 << 16) | (o1 << 24);
+    *d32++ = o1 | (o1 << 8) | (o2 << 16) | (o2 << 24);
+    *d32++ = o2 | (o3 << 8) | (o3 << 16) | (o3 << 24);
+  }
+  uint8_t* d8 = (uint8_t*)d32;
+  for (; i < pixels; i++) { // Rest (bei den ueblichen Aufloesungen leer)
+    int y = lumaAt(i);
+    if (hist) greyHist[y]++;
+    uint8_t o = useLut ? lut[y] : (uint8_t)y;
+    *d8++ = o; *d8++ = o; *d8++ = o;
   }
   if (denoise) prevGreyValid = true;
-  if (enh >= 1) updateGreyLut();
+  if (hist) updateGreyLut();
 }
 
 // IR-LED entsprechend irMode und Nachterkennung schalten
@@ -119,6 +148,7 @@ void irApply() {
 static camera_fb_t* camGet() {
   camera_fb_t* raw = esp_camera_fb_get();
   if (raw == NULL || raw->format == PIXFORMAT_JPEG) return raw;
+  int64_t convStart = esp_timer_get_time(); // CPU-Messung
   camera_fb_t* out = (camera_fb_t*)calloc(1, sizeof(camera_fb_t));
   uint8_t* jpg = NULL;
   size_t len = 0;
@@ -147,8 +177,10 @@ static camera_fb_t* camGet() {
           prevGreyValid = false;
         }
         if (enh < 2) prevGreyValid = false; // restart temporal filter when switched on again
+        int64_t convT = esp_timer_get_time(); // CPU-Messung: Umrechnung getrennt von der Kodierung
         rgb565ToGreyRgb888(raw->buf, bwBuf, pixels, enh);
-        ok = fmt2jpg(bwBuf, bwBufSize, raw->width, raw->height, PIXFORMAT_RGB888, GC_JPEG_QUALITY, &jpg, &len);
+        cpuConvSample(esp_timer_get_time() - convT);
+        ok = fmt2jpg(bwBuf, bwBufSize, raw->width, raw->height, PIXFORMAT_RGB888, GC_JPEG_QUALITY_NIGHT, &jpg, &len);
       } else useBw = false; // no memory: encode in colour
       xSemaphoreGive(bwLock);
     }
@@ -161,6 +193,7 @@ static camera_fb_t* camGet() {
     out->format = PIXFORMAT_JPEG;
   }
   esp_camera_fb_return(raw);
+  cpuJpegSample(esp_timer_get_time() - convStart);
   taskYIELD(); // CPU kurz freigeben nach SW-JPEG-Konvertierung (verhindert Task-Watchdog auf Core 1)
   if (!ok) {
     free(jpg);
@@ -214,6 +247,7 @@ uint8_t xclkMhz = 20; // camera clock rate MHz
 bool doKeepFrame = false;
 static bool haveSrt = false;
 char camModel[11];
+char camUnsup[200] = ""; // Einstellungen, die der Kameratreiber ablehnt (Komma-getrennt, fuer die Oberflaeche)
 static int siodGpio = SIOD_GPIO_NUM;
 static int siocGpio = SIOC_GPIO_NUM;
 size_t maxFrameBuffSize;

@@ -163,6 +163,9 @@ esp_err_t fileHandler(httpd_req_t* req, bool download = false);
 void flush_log(bool andClose = false);
 // SD-Ueberwachung (sdMonitor.cpp)
 void sdMonitorStart();
+void cpuStatsStart();
+void cpuJpegSample(int64_t us);
+void cpuConvSample(int64_t us);
 void sdRestart(const char* reason);
 bool sdRecoveryBoot();
 char* fmtSize (uint64_t sizeVal);

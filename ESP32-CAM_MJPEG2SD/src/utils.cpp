@@ -907,6 +907,7 @@ bool utilsStartup() {
   // Load saved user configuration
   if (res) res = loadConfig();
   if (res && !strcmp(storageType, "SD_MMC")) sdMonitorStart();
+  cpuStatsStart();
   setupLamp();
   setLamp(DevStatus::STARTING, lampLevel);
 #ifdef DEV_ONLY

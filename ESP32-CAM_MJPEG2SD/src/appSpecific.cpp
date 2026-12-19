@@ -79,6 +79,20 @@ static constexpr uint32_t murmur3_32(const char* str) {
     return h;
 }
 
+// merkt sich Einstellungen, die der Kameratreiber nicht unterstuetzt (z.B. Helligkeit beim GC2145)
+static void markUnsupported(const char* variable) {
+  if (!strcmp(variable, "framesize") || !strcmp(variable, "quality")) return; // Fehler hier heisst nicht 'nicht unterstuetzt'
+  char tok[40];
+  snprintf(tok, sizeof(tok), ",%s,", variable);
+  char cur[sizeof(camUnsup) + 2];
+  snprintf(cur, sizeof(cur), ",%s", camUnsup);
+  if (strstr(cur, tok)) return; // schon vermerkt
+  size_t len = strlen(camUnsup);
+  if (len + strlen(variable) + 2 >= sizeof(camUnsup)) return;
+  snprintf(camUnsup + len, sizeof(camUnsup) - len, "%s,", variable);
+  LOG_INF("Einstellung %s wird von der Kamera %s nicht unterstuetzt, Regler wird ausgeblendet", variable, camModel);
+}
+
 bool updateAppStatus(const char* variable, const char* value, bool fromUser) {
   // update vars from browser input
   esp_err_t res = ESP_OK; 
@@ -560,6 +574,9 @@ bool updateAppStatus(const char* variable, const char* value, bool fromUser) {
     case murmur3_32("nightEnh"):
       nightEnh = intVal;
       break;
+    case murmur3_32("nightMotion"):
+      nightMotion = intVal;
+      break;
     case murmur3_32("nightFPS"):
       nightFPS = intVal;
       nightFpsApply();
@@ -674,7 +691,7 @@ bool updateAppStatus(const char* variable, const char* value, bool fromUser) {
       break;
     case murmur3_32("aec2"):
       if (s) {
-        if (s->id.PID == GC2145_PID) return true; // GC2145 unterstuetzt kein aec2 -> Warnung & I2C-Overhead vermeiden
+        if (s->id.PID == GC2145_PID) { markUnsupported(variable); return true; } // GC2145 unterstuetzt kein aec2 -> Warnung & I2C-Overhead vermeiden
         res = s->set_aec2(s, intVal);
       } else return false;
       break;
@@ -708,6 +725,7 @@ bool updateAppStatus(const char* variable, const char* value, bool fromUser) {
       return false;
   }
   
+  if (res != ESP_OK) markUnsupported(variable); // Regler wird in der Oberflaeche ausgeblendet
   if (res != ESP_OK && fromUser) {
     LOG_WRN("Value %d for setting %s not supported for camera type %s", intVal, variable, camModel);
   }
@@ -904,6 +922,7 @@ char* buildAppJsonString(bool filter) {
   if (currentVoltage < 0) p += sprintf(p, "\"battv\":\"n/a\",");
   else p += sprintf(p, "\"battv\":\"%0.1fV\",", currentVoltage);
   p += sprintf(p, "\"camModel\":\"%s\",", camModel);
+  p += sprintf(p, "\"camUnsup\":\"%s\",", camUnsup);
 #if INCLUDE_PERIPH
   p += sprintf(p, "\"SVactive\":\"%d\",", SVactive);
  #if INCLUDE_AUDIO
@@ -1454,6 +1473,7 @@ irMode~2~3~S:Off:On:Night only~IR LED mode
 bwMode~2~98~~na
 nightEnh~1~98~~na
 nightFPS~4~98~~na
+nightMotion~0~98~~na
 SVactive~0~3~C~Enable servo use
 pirPin~~3~N~Pin used for PIR
 lampPin~~3~N~Pin used for Lamp
