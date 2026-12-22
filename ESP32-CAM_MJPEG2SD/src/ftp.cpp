@@ -297,7 +297,9 @@ static bool uploadFolderOrFileFs(const char* fileOrFolder) {
   // Upload a single file or whole folder using FTP or HTTPS server
   // folder is uploaded file by file
   fsBuff = (char*)fsChunk;
+  heapPoint("Upload vor Verbindung");
   bool res = fsUse ? remoteServerConnect(hclient, fsServer, fsPort, FSFTP) : ftpConnect();
+  heapPoint("Upload nach Verbindung");
 
   if (!res) {
     LOG_WRN("Unable to connect to %s server", fsUse ? "HTTPS" : "FTP");

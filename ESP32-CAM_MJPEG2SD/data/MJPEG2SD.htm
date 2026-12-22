@@ -1280,9 +1280,13 @@
                   </div>
                   <div class="input-group" id="fps-group">
                       <label for="fps">FPS</label>
-                      <input title="Set camera required frames per second" type="range" id="fps" min="1" max="30" value="10">
+                      <input title="Set camera required frames per second" type="range" id="fps" min="1" max="15" value="10">
                   </div>
-                  <div class="input-group" id="quality-group">
+                  <div class="input-group" id="jpgq-group">
+                      <label for="jpgq">JPEG quality</label>
+                      <input title="JPEG quality of the software encoder (higher = sharper image, larger files, slower). Night image uses 10 less." type="range" id="jpgq" min="10" max="95" value="55">
+                  </div>
+                  <div class="input-group" id="quality-group" style="display:none">
                       <label for="quality">Quality</label>
                       <input title="Set the recording quality" type="range" id="quality" min="4" max="63" value="10">
                   </div>
@@ -2227,9 +2231,9 @@
               if (el.classList.contains(cameraModel)) show(el);
             });
           } else if (cameraModel == "GC2145") {
-            // GC2145 (DFR1154): software JPEG, only VGA (10), SVGA (11) and XGA (12) selectable
+            // GC2145 (DFR1154): software JPEG, SVGA (11) is the highest, below it VGA (10), HVGA (9) and QVGA (6)
             $$('#framesize option').forEach(el => {
-              if (el.value == "10" || el.value == "11" || el.value == "12") show(el);
+              if (["6", "9", "10", "11"].includes(el.value)) show(el);
             });
           } else alert("Unhandled camera model: " + cameraModel);
         }

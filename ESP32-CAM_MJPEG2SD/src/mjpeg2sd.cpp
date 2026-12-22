@@ -15,7 +15,111 @@
 #define GC_JPEG_QUALITY_NIGHT 45 // Nachtbild (rauschende IR-Aufnahme): etwas niedrigere Qualitaet, schnellere Kodierung
 #define GC_JPEG_QUALITY 55   // 1-100, optimiert fuer GC2145 (schnellere SW-JPEG-Codierung ohne WDT-Stall)
 #define DFR_IR_PIN 47
-framesize_t camInitFS = FRAMESIZE_VGA; // GC2145 (RGB565): Aufloesung wird beim Kamerastart fest gewaehlt (VGA oder XGA)
+
+// ---- v1.1.7: Kamerabild optional mit der Bibliothek esp_new_jpeg kodieren (S3-optimiert) statt mit fmt2jpg ----
+// USE_NEW_JPG_CAM in appGlobals.h; bei Fehler oder nicht passender Aufloesung faellt der Code auf fmt2jpg zurueck
+#if USE_NEW_JPG_CAM
+#include "esp_jpeg_enc.h"
+#include "esp_heap_caps.h"
+static bool newJpgEncode(const uint8_t* in, size_t inLen, int w, int h, pixformat_t fmt, int q, uint8_t** jpg, size_t* jpgLen) {
+  static jpeg_enc_handle_t enc = NULL;
+  static int lw = 0, lh = 0, lq = 0, lfmt = -1;
+  static int badW = 0, badH = 0, badFmt = -1; // Kombination, mit der der Encoder nicht arbeitet
+  static uint8_t* alignedIn = NULL;
+  static size_t alignedInSize = 0;
+  static uint8_t* workOut = NULL;
+  static size_t workOutSize = 0;
+  static bool heapMeasure = false;      // v1.1.10: Heap-Verbrauch des Encoders messen
+  static uint32_t heapMeasureBefore = 0;
+  jpeg_pixel_format_t jf;
+  if (fmt == PIXFORMAT_RGB565) jf = JPEG_PIXEL_FORMAT_RGB565_BE; // Hochbyte zuerst, wie bei fmt2jpg
+  else if (fmt == PIXFORMAT_RGB888) jf = JPEG_PIXEL_FORMAT_RGB888;
+  else return false;
+  if (w == badW && h == badH && (int)fmt == badFmt) return false;
+  if (enc != NULL && w == lw && h == lh && (int)fmt == lfmt && q != lq) {
+    // v1.1.11: nur die Qualitaet aendert sich (Tag/Nacht): ohne Schliessen und Neuoeffnen umstellen, das vermeidet Zersplitterung des Heaps
+    if (jpeg_enc_set_quality(enc, q) == JPEG_ERR_OK) {
+      lq = q;
+      LOG_INF("esp_new_jpeg: Qualitaet auf %d umgestellt", q);
+    } else {
+      jpeg_enc_close(enc);
+      enc = NULL;
+    }
+  }
+  if (enc == NULL || w != lw || h != lh || q != lq || (int)fmt != lfmt) {
+    if (enc != NULL) { jpeg_enc_close(enc); enc = NULL; }
+    jpeg_enc_config_t cfg = DEFAULT_JPEG_ENC_CONFIG();
+    cfg.width = w;
+    cfg.height = h;
+    cfg.src_type = jf;
+    cfg.subsampling = JPEG_SUBSAMPLE_420;
+    cfg.quality = q;
+    cfg.rotate = JPEG_ROTATE_0D;
+    cfg.task_enable = false;
+    const uint32_t heapBefore = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    jpeg_error_t r = jpeg_enc_open(&cfg, &enc);
+    const uint32_t heapAfterOpen = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    heapMeasure = true; // nach dem ersten kodierten Bild wird noch einmal gemessen
+    heapMeasureBefore = heapBefore;
+    LOG_INF("esp_new_jpeg: interner Heap vor Open %u, nach Open %u (Verbrauch %d Bytes)", (unsigned)heapBefore, (unsigned)heapAfterOpen, (int)heapBefore - (int)heapAfterOpen);
+    if (r != JPEG_ERR_OK) {
+      enc = NULL;
+      badW = w; badH = h; badFmt = (int)fmt;
+      LOG_WRN("esp_new_jpeg: Encoder fuer %dx%d nicht nutzbar (Fehler %d), verwende fmt2jpg", w, h, (int)r);
+      return false;
+    }
+    lw = w; lh = h; lq = q; lfmt = (int)fmt;
+    LOG_INF("esp_new_jpeg: Encoder geoeffnet %dx%d, Qualitaet %d, %s", w, h, q, fmt == PIXFORMAT_RGB565 ? "RGB565" : "RGB888");
+  }
+  const uint8_t* src = in;
+  if (((uintptr_t)in & 15) != 0) { // Encoder verlangt 16 Byte ausgerichteten Eingang
+    if (alignedIn == NULL || alignedInSize < inLen) {
+      heap_caps_free(alignedIn);
+      alignedIn = (uint8_t*)heap_caps_aligned_alloc(16, inLen, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+      alignedInSize = alignedIn ? inLen : 0;
+      LOG_INF("esp_new_jpeg: Eingangspuffer nicht ausgerichtet, Kopie noetig (kostet Zeit)");
+    }
+    if (alignedIn == NULL) return false;
+    memcpy(alignedIn, in, inLen);
+    src = alignedIn;
+  }
+  size_t need = (size_t)w * h; // Platz fuer das JPEG, ein Byte pro Pixel reicht deutlich
+  if (workOut == NULL || workOutSize < need) {
+    heap_caps_free(workOut);
+    workOut = (uint8_t*)heap_caps_aligned_alloc(16, need, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    workOutSize = workOut ? need : 0;
+  }
+  if (workOut == NULL) return false;
+  int outLen = 0;
+  jpeg_error_t r = jpeg_enc_process(enc, src, (int)inLen, workOut, (int)workOutSize, &outLen);
+  if (heapMeasure && r == JPEG_ERR_OK) {
+    heapMeasure = false;
+    const uint32_t heapNow = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    LOG_INF("esp_new_jpeg: nach dem 1. Bild interner Heap %u (Gesamtverbrauch seit vor Open %d Bytes), groesster Block %u",
+      (unsigned)heapNow, (int)heapMeasureBefore - (int)heapNow, (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+  }
+  if (r != JPEG_ERR_OK || outLen <= 0) {
+    badW = w; badH = h; badFmt = (int)fmt;
+    LOG_WRN("esp_new_jpeg: Kodierung fehlgeschlagen (Fehler %d), verwende fmt2jpg", (int)r);
+    return false;
+  }
+  uint8_t* res = (uint8_t*)ps_malloc(outLen); // passend grosser Puffer, wird spaeter mit free() freigegeben
+  if (res == NULL) return false;
+  memcpy(res, workOut, outLen);
+  *jpg = res;
+  *jpgLen = outLen;
+  return true;
+}
+#endif
+
+static bool camEncode(const uint8_t* in, size_t inLen, int w, int h, pixformat_t fmt, int q, uint8_t** jpg, size_t* jpgLen) {
+#if USE_NEW_JPG_CAM
+  if (newJpgEncode(in, inLen, w, h, fmt, q, jpg, jpgLen)) return true;
+#endif
+  return fmt2jpg((uint8_t*)in, inLen, w, h, fmt, q, jpg, jpgLen);
+}
+
+framesize_t camInitFS = FRAMESIZE_VGA; // GC2145 (RGB565): Aufloesung wird beim Kamerastart fest gewaehlt (QVGA bis SVGA)
 uint8_t irMode = 2;      // IR-LED: 0 = aus, 1 = dauerhaft an, 2 = nur bei Nachterkennung (Night Switch)
 static bool irReady = false;
 bool irLedOn = false;
@@ -64,8 +168,8 @@ static void updateGreyLut() {
   greyLutValid = true;
 }
 
-// Convert an RGB565 frame to a neutral grey RGB888 frame (R = G = B = luma), same byte order handling as fmt2jpg
-// (high byte first). A grey RGB888 frame is encoded as a normal 3 component JPEG with flat chroma, because the
+// Convert an RGB565 frame to a neutral grey RGB565 frame (R = G = B = luma), same byte order handling as fmt2jpg
+// (high byte first). A grey RGB frame is encoded as a normal 3 component JPEG with flat chroma, because the
 // JPEG decoder used by motion detection cannot read single component (grayscale) JPEGs.
 // enh: 0 = plain luma, 1 = auto levels, 2 = auto levels + motion adaptive temporal denoise
 // Gewicht des zeitlichen Entrauschens (x256) je Helligkeitsunterschied 0..255:
@@ -73,55 +177,98 @@ static void updateGreyLut() {
 static uint16_t denoiseAlpha[256];
 static bool denoiseAlphaInit = false;
 
-static void rgb565ToGreyRgb888(const uint8_t* src, uint8_t* dst, size_t pixels, uint8_t enh) {
-  // v1.1.5: schlankere Schleife - Tabelle fuer das Entrauschen, Histogramm nur von jedem 4. Pixel,
-  // 4 Pixel pro Durchlauf mit 32-Bit-Schreibzugriffen (Ergebnis ist inhaltlich wie vorher)
+// v1.1.6: Luma ueber drei kleine Tabellen im internen RAM (Ergebnis identisch zu 77R+150G+29B >> 8), je Modus
+// eine eigene Schleife ohne Verzweigungen pro Pixel, Quelle und Vorbild werden wortweise (32 Bit) gelesen/geschrieben,
+// weil der PSRAM-Zugriff der Engpass ist (Ergebnis bitgleich zu 1.1.5)
+static uint16_t lumaTabR[32], lumaTabG[64], lumaTabB[32];
+static bool lumaTabInit = false;
+
+static inline __attribute__((always_inline)) uint32_t lumaOfWord(uint32_t w, int sh) {
+  uint32_t hi = (w >> sh) & 0xFF, lo = (w >> (sh + 8)) & 0xFF; // Hochbyte zuerst wie bei fmt2jpg
+  return ((uint32_t)lumaTabR[hi >> 3] + lumaTabG[((hi & 7) << 3) | (lo >> 5)] + lumaTabB[lo & 0x1F]) >> 8;
+}
+
+// Grauwert (0..255) als RGB565 mit R = G = B, Bytefolge Hochbyte zuerst (im Speicher: hi, lo), als 16-Bit-Wert little endian
+static uint16_t grey565[256];
+static bool grey565Init = false;
+
+template <bool DN, bool TP, bool LUT, bool HI>
+static void greyLoop(const uint8_t* src, uint32_t* d32, uint8_t* pg, size_t n4, const uint8_t* lut) {
+  const uint32_t* s32 = (const uint32_t*)src;
+  uint32_t* p32 = (uint32_t*)pg;
+  for (size_t k = 0; k < n4; k++) {
+    uint32_t w0 = s32[2 * k], w1 = s32[2 * k + 1];
+    uint32_t y[4] = { lumaOfWord(w0, 0), lumaOfWord(w0, 16), lumaOfWord(w1, 0), lumaOfWord(w1, 16) };
+    if (DN) {
+      uint32_t pv4 = TP ? p32[k] : 0, out4 = 0;
+      for (int j = 0; j < 4; j++) {
+        int yy = (int)y[j];
+        if (TP) {
+          int pv = (pv4 >> (8 * j)) & 0xFF;
+          int d = yy > pv ? yy - pv : pv - yy;
+          yy = pv + (((yy - pv) * (int)denoiseAlpha[d]) >> 8);
+        }
+        y[j] = (uint32_t)yy;
+        out4 |= (uint32_t)yy << (8 * j);
+      }
+      p32[k] = out4;
+    }
+    if (HI) greyHist[y[0]]++; // Stichprobe: jedes 4. Pixel genuegt fuer die Auto-Levels
+    uint32_t t0, t1, t2, t3;
+    if (LUT) { t0 = grey565[lut[y[0]]]; t1 = grey565[lut[y[1]]]; t2 = grey565[lut[y[2]]]; t3 = grey565[lut[y[3]]]; }
+    else { t0 = grey565[y[0]]; t1 = grey565[y[1]]; t2 = grey565[y[2]]; t3 = grey565[y[3]]; }
+    *d32++ = t0 | (t1 << 16);
+    *d32++ = t2 | (t3 << 16);
+  }
+}
+
+// Ausgabe ist ein RGB565-Bild (2 Byte je Pixel) mit Grauwerten, so kann derselbe Encoder wie am Tag benutzt werden
+static void rgb565ToGrey565(const uint8_t* src, uint8_t* dst, size_t pixels, uint8_t enh) {
   if (!denoiseAlphaInit) {
     for (int d = 0; d < 256; d++) denoiseAlpha[d] = d < 16 ? 64 : (d >= 40 ? 256 : 64 + (d - 16) * 8);
     denoiseAlphaInit = true;
+  }
+  if (!lumaTabInit) {
+    for (int i = 0; i < 32; i++) { lumaTabR[i] = 77 * (i << 3); lumaTabB[i] = 29 * (i << 3); }
+    for (int i = 0; i < 64; i++) lumaTabG[i] = 150 * (i << 2);
+    lumaTabInit = true;
+  }
+  if (!grey565Init) {
+    for (int y = 0; y < 256; y++) {
+      uint8_t hi = (uint8_t)((y & 0xF8) | (y >> 5));                    // R5 | oberste 3 Bit von G6
+      uint8_t lo = (uint8_t)((((y >> 2) & 7) << 5) | (y >> 3));          // untere 3 Bit von G6 | B5
+      grey565[y] = (uint16_t)(hi | (lo << 8));                           // im Speicher: hi, lo
+    }
+    grey565Init = true;
   }
   const bool denoise = (enh >= 2) && prevGrey != NULL;
   const bool tempo = denoise && prevGreyValid; // Vergleich mit dem Vorbild moeglich
   const bool useLut = (enh >= 1) && greyLutValid;
   const bool hist = enh >= 1;
   if (hist) memset(greyHist, 0, sizeof(greyHist));
-  const uint8_t* lut = greyLut;
-  uint8_t* pg = prevGrey;
-  auto lumaAt = [&](size_t idx) -> int {
-    const uint8_t* p = src + (idx << 1);
-    uint16_t r = p[0] & 0xF8;
-    uint16_t g = ((p[0] & 0x07) << 5) | ((p[1] & 0xE0) >> 3);
-    uint16_t b = (p[1] & 0x1F) << 3;
-    int y = (77 * r + 150 * g + 29 * b) >> 8;
-    if (denoise) {
-      // static areas are averaged with the previous frame, moving areas keep the new frame
-      if (tempo) {
-        int pv = pg[idx];
-        int d = y > pv ? y - pv : pv - y;
-        y = pv + (((y - pv) * (int)denoiseAlpha[d]) >> 8);
-      }
-      pg[idx] = (uint8_t)y;
-    }
-    return y;
-  };
-  size_t i = 0;
+  size_t n4 = pixels / 4;
   uint32_t* d32 = (uint32_t*)dst;
-  for (; i + 4 <= pixels; i += 4) {
-    int y0 = lumaAt(i), y1 = lumaAt(i + 1), y2 = lumaAt(i + 2), y3 = lumaAt(i + 3);
-    if (hist) greyHist[y0]++; // Stichprobe: jedes 4. Pixel genuegt fuer die Auto-Levels
-    uint32_t o0 = useLut ? lut[y0] : y0, o1 = useLut ? lut[y1] : y1;
-    uint32_t o2 = useLut ? lut[y2] : y2, o3 = useLut ? lut[y3] : y3;
-    // Bytefolge o0 o0 o0 o1 | o1 o1 o2 o2 | o2 o3 o3 o3 (little endian)
-    *d32++ = o0 | (o0 << 8) | (o0 << 16) | (o1 << 24);
-    *d32++ = o1 | (o1 << 8) | (o2 << 16) | (o2 << 24);
-    *d32++ = o2 | (o3 << 8) | (o3 << 16) | (o3 << 24);
+  if (!denoise) {
+    if (hist) { if (useLut) greyLoop<false, false, true, true>(src, d32, prevGrey, n4, greyLut); else greyLoop<false, false, false, true>(src, d32, prevGrey, n4, greyLut); }
+    else greyLoop<false, false, false, false>(src, d32, prevGrey, n4, greyLut);
+  } else if (!tempo) {
+    if (useLut) greyLoop<true, false, true, true>(src, d32, prevGrey, n4, greyLut); else greyLoop<true, false, false, true>(src, d32, prevGrey, n4, greyLut);
+  } else {
+    if (useLut) greyLoop<true, true, true, true>(src, d32, prevGrey, n4, greyLut); else greyLoop<true, true, false, true>(src, d32, prevGrey, n4, greyLut);
   }
-  uint8_t* d8 = (uint8_t*)d32;
-  for (; i < pixels; i++) { // Rest (bei den ueblichen Aufloesungen leer)
-    int y = lumaAt(i);
+  // Rest (bei den ueblichen Aufloesungen leer)
+  size_t i = n4 * 4;
+  uint16_t* d16 = (uint16_t*)(dst + i * 2);
+  for (; i < pixels; i++) {
+    const uint8_t* p = src + (i << 1);
+    int y = (int)lumaOfWord((uint32_t)p[0] | ((uint32_t)p[1] << 8), 0);
+    if (denoise) {
+      if (tempo) { int pv = prevGrey[i]; int d = y > pv ? y - pv : pv - y; y = pv + (((y - pv) * (int)denoiseAlpha[d]) >> 8); }
+      prevGrey[i] = (uint8_t)y;
+    }
     if (hist) greyHist[y]++;
-    uint8_t o = useLut ? lut[y] : (uint8_t)y;
-    *d8++ = o; *d8++ = o; *d8++ = o;
+    uint8_t o = useLut ? greyLut[y] : (uint8_t)y;
+    *d16++ = grey565[o];
   }
   if (denoise) prevGreyValid = true;
   if (hist) updateGreyLut();
@@ -155,17 +302,21 @@ static camera_fb_t* camGet() {
   bool ok = false;
   if (out != NULL) {
     static SemaphoreHandle_t bwLock = xSemaphoreCreateMutex();
-    static uint8_t* bwBuf = NULL;   // grey RGB888 work frame, reused
+    static uint8_t* bwBuf = NULL;   // grey RGB565 work frame, reused
     static size_t bwBufSize = 0;
     bool useBw = raw->format == PIXFORMAT_RGB565 && (bwMode == 1 || (bwMode == 2 && nightTime));
     if (useBw) {
       // black/white: neutral grey frame, so no colour noise or false colours under IR light
       xSemaphoreTake(bwLock, portMAX_DELAY);
       size_t pixels = (size_t)raw->width * raw->height;
-      if (bwBuf == NULL || bwBufSize != pixels * 3) {
+      if (bwBuf == NULL || bwBufSize != pixels * 2) {
         free(bwBuf);
-        bwBufSize = pixels * 3;
+        bwBufSize = pixels * 2; // RGB565-Graubild
+        #if USE_NEW_JPG_CAM
+        bwBuf = (uint8_t*)heap_caps_aligned_alloc(16, bwBufSize, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT); // 16 Byte ausgerichtet fuer esp_new_jpeg
+#else
         bwBuf = (uint8_t*)ps_malloc(bwBufSize);
+#endif
       }
       if (bwBuf != NULL) {
         uint8_t enh = nightEnh;
@@ -178,13 +329,13 @@ static camera_fb_t* camGet() {
         }
         if (enh < 2) prevGreyValid = false; // restart temporal filter when switched on again
         int64_t convT = esp_timer_get_time(); // CPU-Messung: Umrechnung getrennt von der Kodierung
-        rgb565ToGreyRgb888(raw->buf, bwBuf, pixels, enh);
+        rgb565ToGrey565(raw->buf, bwBuf, pixels, enh);
         cpuConvSample(esp_timer_get_time() - convT);
-        ok = fmt2jpg(bwBuf, bwBufSize, raw->width, raw->height, PIXFORMAT_RGB888, GC_JPEG_QUALITY_NIGHT, &jpg, &len);
+        ok = camEncode(bwBuf, bwBufSize, raw->width, raw->height, PIXFORMAT_RGB565, (jpgQualDay > 20 ? jpgQualDay - 10 : 10), &jpg, &len);
       } else useBw = false; // no memory: encode in colour
       xSemaphoreGive(bwLock);
     }
-    if (!useBw) ok = fmt2jpg(raw->buf, raw->len, raw->width, raw->height, raw->format, GC_JPEG_QUALITY, &jpg, &len);
+    if (!useBw) ok = camEncode(raw->buf, raw->len, raw->width, raw->height, raw->format, jpgQualDay, &jpg, &len);
   }
   if (ok) {
     *out = *raw;
@@ -247,6 +398,7 @@ uint8_t xclkMhz = 20; // camera clock rate MHz
 bool doKeepFrame = false;
 static bool haveSrt = false;
 char camModel[11];
+int jpgQualDay = GC_JPEG_QUALITY; // per Regler "JPEG quality" aenderbar
 char camUnsup[200] = ""; // Einstellungen, die der Kameratreiber ablehnt (Komma-getrennt, fuer die Oberflaeche)
 static int siodGpio = SIOD_GPIO_NUM;
 static int siocGpio = SIOC_GPIO_NUM;
@@ -413,6 +565,7 @@ void releaseCapturedFrame(camera_fb_t* frame) {
 /**************** capture AVI  ************************/
 
 static void openAvi() {
+  heapPoint("openAvi Anfang");
   // derive filename from date & time, store in date folder
   // time to open a new file on SD increases with the number of files already present
   oTime = millis();
@@ -427,6 +580,7 @@ static void openAvi() {
 #if INCLUDE_AUDIO
   startAudioRecord();
 #endif
+  heapPoint("openAvi nach Audio-Start");
 #if INCLUDE_TELEM
   haveSrt = startTelemetry();
 #endif
@@ -585,6 +739,7 @@ static void saveFrame(camera_fb_t* fb) {
 
 static bool closeAvi() {
   // closes the recorded file
+  heapPoint("closeAvi Anfang");
   uint32_t vidDuration = millis() - startTime;
   uint32_t vidDurationSecs = lround(vidDuration / 1000.0f);
   logLine();
@@ -696,6 +851,7 @@ static bool closeAvi() {
   }
   vTaskDelay(pdMS_TO_TICKS(50));
   LOG_CMD("#ER"); // notify browser of recording end
+  heapPoint("closeAvi Ende");
   return (vidDurationSecs >= minSeconds) ? true : false;
 }
 
@@ -938,6 +1094,7 @@ void nightFpsApply() {
 
 uint8_t setFPS(uint8_t val) {
   // change or retrieve FPS value
+  if (val > MAX_FPS) val = MAX_FPS; // v1.1.6: Obergrenze 15 fps (Software-JPEG schafft ohnehin nicht mehr)
   if (val) {
     reqFPS = val;
     FPS = val;
@@ -950,7 +1107,7 @@ uint8_t setFPS(uint8_t val) {
 uint8_t setFPSlookup(uint8_t val) {
   // set FPS from framesize lookup
   fsizePtr = val;
-  return setFPS(frameData[fsizePtr].defaultFPS);
+  return setFPS(DEFAULT_FPS); // v1.1.15: immer Standard 5 fps, unabhaengig von der Aufloesung
 }
 
 /********************** plackback AVI as MJPEG ***********************/
@@ -1387,7 +1544,7 @@ bool initCam() {
   maxFS = (psramSize > 5 * ONEMEG) ? FRAMESIZE_5MP : FRAMESIZE_HD;
 #endif
   
-  maxFS = FRAMESIZE_XGA; // GC2145: Software-JPEG, maximal XGA (1024x768), VGA ist weiterhin waehlbar
+  maxFS = FRAMESIZE_SVGA; // GC2145: Software-JPEG, hoechste Aufloesung SVGA (800x600), darunter QVGA, HVGA, VGA
   
   // Cache frame data reference to avoid repeated array indexing
   const auto& frameInfo = frameData[maxFS];
@@ -1434,12 +1591,12 @@ bool initCam() {
   config.grab_mode = CAMERA_GRAB_LATEST;
   // init with high specs to pre-allocate larger buffers
   config.fb_location = CAMERA_FB_IN_PSRAM;
-  // gespeicherte Aufloesung lesen: nur VGA oder XGA moeglich, Wechsel erfordert Neustart
+  // gespeicherte Aufloesung lesen: QVGA, HVGA, VGA oder SVGA, Wechsel erfordert Neustart
   camInitFS = FRAMESIZE_VGA;
   {
     char fsStr[8] = {0};
     int savedFS = retrieveConfigVal("framesize", fsStr) ? atoi(fsStr) : (int)FRAMESIZE_VGA;
-    if ((savedFS == (int)FRAMESIZE_SVGA || savedFS == (int)FRAMESIZE_XGA) && savedFS <= (int)maxFS) camInitFS = (framesize_t)savedFS;
+    if (GC_FS_ALLOWED(savedFS) && savedFS <= (int)maxFS) camInitFS = (framesize_t)savedFS;
   }
   config.frame_size = camInitFS;
   config.jpeg_quality = 12;

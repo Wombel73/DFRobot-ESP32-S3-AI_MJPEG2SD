@@ -164,6 +164,7 @@ void flush_log(bool andClose = false);
 // SD-Ueberwachung (sdMonitor.cpp)
 void sdMonitorStart();
 void cpuStatsStart();
+void heapPoint(const char* tag); // Diagnose: internen Heap an einer Stelle ins Log schreiben
 void cpuJpegSample(int64_t us);
 void cpuConvSample(int64_t us);
 void sdRestart(const char* reason);

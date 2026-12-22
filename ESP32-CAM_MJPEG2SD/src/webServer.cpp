@@ -761,7 +761,10 @@ static esp_err_t wsHandler(httpd_req_t *req) {
           LOG_ERR("websocket payload too long %u", (unsigned)wsPkt.len);
           return ESP_FAIL;
         }
-        uint8_t* wsMsg = (uint8_t*)malloc(wsPkt.len + 1);
+        // WebSocket payload is CPU-copied and parsed; prefer PSRAM to avoid
+        // large transient allocations fragmenting the internal heap.
+        uint8_t* wsMsg = psramFound() ? (uint8_t*)ps_malloc(wsPkt.len + 1) : NULL;
+        if (!wsMsg) wsMsg = (uint8_t*)malloc(wsPkt.len + 1);
         if (!wsMsg) {
           LOG_ERR("websocket malloc failed for %u bytes", (unsigned)wsPkt.len);
           return ESP_ERR_NO_MEM;
@@ -818,18 +821,10 @@ static esp_err_t customOrNotFoundHandler(httpd_req_t *req, httpd_err_code_t err)
 
 bool startWebServer() {
   esp_err_t res = ESP_FAIL;
-  // Allocate chunk buffer, preferring internal DRAM to reduce latency during sendChunks
+  // Chunk-Puffer: v1.1.18 zuerst im PSRAM (spart 4 KB internen Heap), internes RAM nur als Rueckfall
   if (!chunk) {
-    // Check available internal DRAM (leaving a 4KB safety margin for other critical internal allocations)
-    size_t freeInternalHeap = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-
-    if (freeInternalHeap >= (CHUNKSIZE + 4096)) { // 4KB safety margin check for other critical internal allocations
-      chunk = (byte*)malloc(CHUNKSIZE); // Internal memory first, external fallback.
-    } else if (psramFound()) {
-      chunk = (byte*)ps_malloc(CHUNKSIZE);
-    } else {
-      chunk = (byte*)malloc(CHUNKSIZE); // Fallback if PSRAM is not available
-    }
+    if (psramFound()) chunk = (byte*)ps_malloc(CHUNKSIZE);
+    if (!chunk) chunk = (byte*)malloc(CHUNKSIZE);
 
     if (!chunk) {
       LOG_ERR("Failed to allocate chunk buffer (%d bytes)", CHUNKSIZE);

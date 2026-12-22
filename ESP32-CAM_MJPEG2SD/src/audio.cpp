@@ -502,7 +502,10 @@ void browserMicInput(uint8_t* wsMsg, size_t wsMsgLen) {
   if (!ampUse && !spkrRem) return;
   if (pttRing == NULL) {
     pttRing = xRingbufferCreate(PTT_RING_BYTES, RINGBUF_TYPE_BYTEBUF);
-    pttPlayBuf = (int16_t*)malloc(PTT_CHUNK_BYTES);
+    // Playback staging buffer is CPU-copied and is not an I2S DMA buffer.
+    // Prefer PSRAM so talk-back does not consume scarce internal DRAM.
+    pttPlayBuf = psramFound() ? (int16_t*)ps_malloc(PTT_CHUNK_BYTES) : NULL;
+    if (pttPlayBuf == NULL) pttPlayBuf = (int16_t*)malloc(PTT_CHUNK_BYTES);
   }
   if (pttRing == NULL || pttPlayBuf == NULL) return;
   if (pttPlayHandle == NULL) {
@@ -638,6 +641,7 @@ static void audioTask(void* parameter) {
 }
 
 void prepAudio() {
+  heapPoint("prepAudio Anfang");
   // VC uses audio task for all activities
   // Cam uses audio task for microphone and intercom task for amplifier
 #ifdef ISCAM
@@ -660,6 +664,9 @@ void prepAudio() {
   }
 
   if (sampleBuffer == NULL) sampleBuffer = (int16_t*)malloc(sampleBytes);
+  // Browser audio is copied into sampleBuffer before I2S playback; this
+  // staging buffer does not need to occupy internal DRAM.
+  if (wsBuffer == NULL) wsBuffer = psramFound() ? (uint8_t*)ps_malloc(MAX_PAYLOAD_LEN) : NULL;
   if (wsBuffer == NULL) wsBuffer = (uint8_t*)malloc(MAX_PAYLOAD_LEN);
   if (audioBuffer == NULL && psramFound()) audioBuffer = (uint8_t*)ps_malloc(sampleBytes);
 #ifdef ISVC
@@ -690,6 +697,7 @@ void prepAudio() {
 #ifdef ISCAM
   xTaskNotifyGive(audioHandle);
 #endif
+  heapPoint("prepAudio Ende");
   debugMemory("prepAudio");
 }
 

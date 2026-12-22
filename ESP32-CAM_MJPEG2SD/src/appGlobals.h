@@ -26,10 +26,16 @@
 #include "camera_pins.h"
 
 #define APP_VER "10.10.4"      // Version des Originalprojekts s60sc
-#define FORK_VER "1.1.5"       // Version dieser DFRobot-Anpassung (bei jeder Auslieferung erhoehen)
-#define CFG_VER 50 // to determine if newer data files need to be loaded
+#define USE_NEW_JPG_CAM true        // Kamerabild mit esp_new_jpeg kodieren (Bibliothek muss installiert sein), false = wie bisher fmt2jpg
+// GC2145 (DFR1154): waehlbare Aufloesungen, SVGA ist die hoechste, darunter QVGA, HVGA, VGA
+#define GC_FS_ALLOWED(fs) ((fs) == FRAMESIZE_QVGA || (fs) == FRAMESIZE_HVGA || (fs) == FRAMESIZE_VGA || (fs) == FRAMESIZE_SVGA)
+#define DEFAULT_FPS 5                // Standard-FPS bei jedem Aufloesungswechsel
+#define MAX_FPS 15                  // hoechste einstellbare FPS (Slider und Firmware)
+#define FORK_VER "1.1.18"       // Version dieser DFRobot-Anpassung (bei jeder Auslieferung erhoehen)
+#define CFG_VER 55 // to determine if newer data files need to be loaded
 extern char camUnsup[200];
-#define NO_WIFI_SLEEP // WLAN-Modem-Sleep aus (WiFi.setSleep(false)), wie im Original ab 10.10.5
+extern int jpgQualDay; // JPEG-Qualitaet Tag (Regler), Nacht = 10 weniger
+#define NO_WIFI_SLEEP // TESTBUILD: WLAN-Modem-Sleep aus (WiFi.setSleep(false)), fuer Ping-Test
 
 #if INCLUDE_DRONE // camDrone.cpp, opticalFlow.cpp, usbDS4.cpp
 //// #define ESPNOW_RECEIVER  // comment out to use USB DS4 on MJPEG2SD device for testing rather than via ESP-NOW
@@ -95,7 +101,7 @@ extern char camUnsup[200];
 #else
 #define JSON_BUFF_LEN (32 * 1024) // set big enough to hold all file names in a folder
 #endif
-#define MAX_CONFIGS 230 // must be > number of entries in configs.txt
+#define MAX_CONFIGS 260 // muss groesser sein als die Zahl der Eintraege (v1.1.17: 231 Eintraege, 230 war zu knapp)
 #define MIN_RAM 8 // min object size stored in ram instead of PSRAM default is 4096
 #define MAX_RAM 4096 // max object size stored in ram instead of PSRAM default is 4096
 #define TLS_HEAP (64 * 1024) // min free heap for TLS session

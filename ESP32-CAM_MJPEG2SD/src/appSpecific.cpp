@@ -593,12 +593,12 @@ bool updateAppStatus(const char* variable, const char* value, bool fromUser) {
       } else if (s && s->id.PID == GC2145_PID) {
         // GC2145 liefert RGB565: Aufloesung ist beim Kamerastart fest, Wechsel nur per Neustart
         if (intVal != (int)camInitFS && fromUser) {
-          if (intVal == FRAMESIZE_VGA || intVal == FRAMESIZE_SVGA || intVal == FRAMESIZE_XGA) {
+          if (GC_FS_ALLOWED(intVal)) {
             LOG_ALT("Frame size changed to %s, saving and restarting", frameData[intVal].frameSizeStr);
             char valStr[8];
             snprintf(valStr, sizeof(valStr), "%d", intVal);
             updateConfigVect("framesize", valStr);
-            snprintf(valStr, sizeof(valStr), "%u", (unsigned)frameData[intVal].defaultFPS);
+            snprintf(valStr, sizeof(valStr), "%u", (unsigned)DEFAULT_FPS);
             updateConfigVect("fps", valStr);
             static bool restartPending = false;
             if (!restartPending) {
@@ -610,7 +610,7 @@ bool updateAppStatus(const char* variable, const char* value, bool fromUser) {
                 vTaskDelete(NULL);
               }, "fsRestart", 4096, NULL, 1, NULL);
             }
-          } else LOG_WRN("Only VGA, SVGA or XGA available");
+          } else LOG_WRN("Only QVGA, HVGA, VGA or SVGA available");
         }
       } else {
         fsizePtr = intVal;
@@ -634,6 +634,12 @@ bool updateAppStatus(const char* variable, const char* value, bool fromUser) {
       break;
     }
     case murmur3_32("fps"):
+      if (intVal > MAX_FPS) { // gespeicherte Werte ueber der Obergrenze korrigieren
+        intVal = MAX_FPS;
+        char fpsLim[8];
+        snprintf(fpsLim, sizeof(fpsLim), "%d", intVal);
+        updateConfigVect("fps", fpsLim);
+      }
       FPS = intVal;
       setFPS(FPS); // also records the requested value for the night FPS limit
       if (playbackHandle != NULL) setFPS(intVal);
@@ -641,6 +647,10 @@ bool updateAppStatus(const char* variable, const char* value, bool fromUser) {
     
     // The following camera settings require a valid sensor pointer (s).
     // If (s) is null, return false to match original fallback behavior.
+    case murmur3_32("jpgq"):
+      // v1.1.16: JPEG-Qualitaet des Software-Encoders (GC2145), kein Sensorzugriff
+      jpgQualDay = intVal < 10 ? 10 : (intVal > 95 ? 95 : intVal);
+      return true;
     case murmur3_32("quality"):
       if (s) { res = s->set_quality(s, intVal); if (res == ESP_OK) quality = intVal; } else { return false; }
       break;
@@ -1397,7 +1407,7 @@ colorbar~0~98~~na
 contrast~0~98~~na
 dcw~1~98~~na
 enableMotion~1~98~~na
-fps~20~98~~na
+fps~5~98~~na
 framesize~10~98~~na
 gainceiling~0~98~~na
 hmirror~0~98~~na
@@ -1409,6 +1419,7 @@ ampVol~0~98~~na
 minf~5~98~~na
 motionVal~8~98~~na
 quality~12~98~~na
+jpgq~55~98~~na
 raw_gma~1~98~~na
 record~1~98~~na
 saturation~0~98~~na

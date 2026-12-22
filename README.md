@@ -10,6 +10,8 @@ The sketch is in the `ESP32-CAM_MJPEG2SD/` folder. The license of the original (
 
 Arduino-ESP32 core 4.0.0. In `ESP32-CAM_MJPEG2SD.h` the define `CAMERA_MODEL_DFRobot_ESP32_S3_AI_CAM` is enabled.
 
+**Additional library:** the camera image is encoded with the Arduino library **`esp_new_jpeg`** (Espressif JPEG encoder, e.g. the packaging by SunFounder, `arduino-esp-new-jpeg`). Install it before compiling. If you do not want to install it, set `USE_NEW_JPG_CAM` to `false` in `src/appGlobals.h`; the firmware then uses the slower `fmt2jpg` of the camera driver as before (not tested again in this release).
+
 | Setting | Value |
 |---|---|
 | Board | ESP32S3 Dev Module |
@@ -34,36 +36,38 @@ Arduino-ESP32 core 4.0.0. In `ESP32-CAM_MJPEG2SD.h` the define `CAMERA_MODEL_DFR
 
 ### Camera and board
 * Pin assignment of the DFR1154 (camera, SD card, microphone, amplifier) in `camera_pins.h`.
-* The GC2145 sensor does not deliver JPEG. The image arrives as RGB565 and is converted to JPEG in software (quality 55, larger stack for the capture task so the watchdog does not trigger). Hardware JPEG is therefore not available on this board (confirmed by DFRobot support).
-* **VGA, SVGA or XGA selectable.** The resolution is fixed at camera start, so changing it requires a restart. If SVGA or XGA fails, the camera falls back to VGA.
+* The GC2145 sensor does not deliver JPEG. The image arrives as RGB565 and is converted to JPEG in software (larger stack for the capture task so the watchdog does not trigger). Hardware JPEG is therefore not available on this board (confirmed by DFRobot support).
+* **Resolutions: QVGA, HVGA, VGA and SVGA** (SVGA is the maximum, XGA was removed). The resolution is fixed at camera start, so changing it requires a restart. Default is VGA. From VGA upwards two frame buffers are used.
+* **FPS:** the FPS slider goes up to 15 (original: 30) and the default is **5**, also after a change of the resolution.
+* **JPEG quality** (new slider, 10 to 95, default 55): quality of the software encoder. The night image uses 10 less. The original *Quality* slider has no effect with this sensor and is hidden.
+* **New JPEG encoder** (`esp_new_jpeg`, see above) instead of `fmt2jpg`: much faster. One encoder is used for day and night; the quality is switched without reopening it, which keeps the internal heap from fragmenting. If the encoder cannot be opened, the firmware falls back to `fmt2jpg`.
 * The IR LED is only switched on when night is detected.
-* **Black/white at night:** new setting `bwMode` (Off / Always / Night only, default Night only). When active, the frame is reduced to luma and encoded as a neutral grey JPEG. This removes colour noise and false colours under IR light. It is deliberately a normal 3-component JPEG, because the decoder used by motion detection cannot read single-component (grayscale) JPEGs. Uses the existing night detection (Night Switch).
+* **Black/white at night:** new setting `bwMode` (Off / Always / Night only, default Night only). When active, the frame is reduced to luma (as grey RGB565 data) and encoded as a neutral grey JPEG. This removes colour noise and false colours under IR light. It is deliberately a normal 3-component JPEG, because the decoder used by motion detection cannot read single-component (grayscale) JPEGs. Uses the existing night detection (Night Switch).
 * **Night enhancement** (`nightEnh`): applies to the black/white image. *Auto levels* stretches the used brightness range and lifts mid tones, *Levels + denoise* additionally averages static image areas over several frames (motion adaptive, moving objects are not smeared). Black/white, Night enhancement and Night FPS limit are set in the Camera Control panel next to Resolution.
 * **Night motion detection** (`nightMotion`, default Off): switch next to Night FPS limit. Off = no motion detection at night as in the original, On = motion is also detected at night.
 * **Night FPS limit** (`nightFPS`, default 4, 0 = off): while night is detected the frame rate is limited to this value (only if it is lower than the configured FPS) and restored by day. Gives the capture task more time per frame and makes recordings smaller. AVI playback speed uses the actual recorded rate, as before.
 * **Controls the camera driver rejects are hidden.** The GC2145 driver does not support brightness, contrast, saturation, sharpness, special effect, white balance, AEC/AGC and similar settings. At start the firmware notes which settings the driver rejects and the web page hides exactly these controls, so the error message "Value x for setting ... not supported for camera type GC2145" no longer appears when moving them.
 
-### CPU load with black/white (night view)
-The JPEG encoding is done in software, so the camera task on core 1 is the bottleneck. **With black/white (night view) core 1 is almost fully loaded (98 to 100 %).** Then the web server, stream and motion detection get little time, so the web page and the connection time shown by external tools can be slow. Measured on this board (JPEG time per frame, 10 s averages from the serial log, `CPU-Messung`):
+### CPU load and memory
+The JPEG encoding is done in software on core 1 (capture task), so core 1 is the bottleneck, especially with black/white (night view). Measured on this board (JPEG time per frame from the serial log, `CPU-Messung`, 10 s averages):
 
-| Resolution | Colour | Black/white (1.1.4) | Black/white (1.1.5) |
-|---|---|---|---|
-| VGA | about 270 ms (3.2 fps) | about 343 ms (2.6 fps, core 1 at 98 %) | not measured |
-| SVGA | about 425 ms (2.2 fps, core 1 at 99 %) | about 545 to 565 ms (1.4 to 1.7 fps) | about 390 ms (2.3 fps, core 1 at 99 %) |
-| XGA | not measured | about 970 ms (1.0 to 1.1 fps, core 1 at 100 %) | not measured |
+| Resolution | Day (colour) | Night (black/white) |
+|---|---|---|
+| VGA | about 120 ms with the new encoder (about 270 ms with `fmt2jpg`) | not measured with the new encoder |
+| SVGA | about 200 ms (3 to 3.5 fps, core 1 at 90 to 97 %) | about 280 to 340 ms, of which about 90 to 150 ms is the grey conversion; with Night FPS limit 2 core 1 is at about 55 to 78 % |
 
 Notes:
-* The 1.1.5 values for SVGA were taken with black/white set to Always in daylight, not during a real night. Night images are noisier and may take a bit longer.
-* **Recommendation:** use VGA, and set the Night FPS limit below what the CPU can deliver. VGA black/white with a limit of 2 fps leaves core 1 at about 73 %, so the web server stays responsive. XGA at night gives only about 1 fps.
-* Under this full load the camera temperature in the status bar showed about 54 °C (about 36 °C in an earlier reading).
-* Core 0 stays mostly idle (about 10 to 20 %). Using both cores for encoding is not part of this release.
+* The grey conversion at night is done serially before encoding and is now the largest single part at night. Core 0 stays mostly idle (about 10 to 20 %). Using both cores for encoding is not part of this release.
+* **Internal heap is scarce.** The encoder takes about **85 KB** of internal RAM when it is opened at SVGA. With Wi-Fi, web server, audio and SD card running, about **25 to 31 KB** of internal heap are free in idle. Short peaks: starting the audio takes about 9 KB, an open browser stream about 8 KB, starting a recording with audio about 9 KB. Recording, audio and FTP upload at the same time have brought the free heap down to a few KB. For more headroom use VGA.
+* To save internal RAM the following moved to PSRAM: stack of the CPU statistics task, two audio buffers, the talk-back playback buffer, the websocket buffer and the web server chunk buffer (4 KB, since 1.1.18). How much each of these saves was not measured separately.
+* The own IR LED of the board (setting *IR LED*, GPIO 47) lights only a short distance. Measured with the log line `IR LED adds x % light`: about 31 % at close range, about 1 % at larger distance. The sensor reacts to visible light and 940 nm; a 850 nm IR illuminator does not help noticeably.
 
 ### Version
 * This adaptation has its own version number `FORK_VER` (in `src/appGlobals.h`), independent of the original `APP_VER`. It is shown in the footer of the web page as `DFR x.y.z (s60 10.10.4)` and in the boot log. Increase it with every release.
-* **1.1.5**: faster black/white path: leaner grey conversion (lookup table for the denoise weight, histogram from every 4th pixel, 32 bit writes), night JPEG quality 45 instead of 55 (day stays 55). About 30 % less encoding time in black/white at SVGA. `CPU-Messung` also shows the share of the grey conversion.
-* **1.1.4**: controls the camera driver rejects are hidden; WiFi modem sleep off; CPU measurement in the log.
-* **1.1.3**: new setting **Night motion detection** (`nightMotion`, default Off): with Off the behaviour is as in the original (no motion detection at night). With On, motion is also detected at night; the overall brightness change between frames is subtracted at night, and detection pauses for 4 s after the IR LED switches.
-* **1.1.2**: fixes `errno 23` (too many open files): the SD log file was opened again on every call without closing the old handle. It is now opened only once, and the SD card allows 10 open files instead of 5.
+* **1.1.18**: web server chunk buffer in PSRAM (saves 4 KB internal heap).
+* **1.1.17**: fixes a problem of 1.1.16 (repeated crashes, no live stream, no SD log). Probable cause: the config table was limited to 230 entries (`MAX_CONFIGS`), the new JPEG quality setting made it 231, so one entry was dropped. After the change the camera ran stable. The limit is now 260. Check this value whenever a setting is added.
+* **1.1.16**: JPEG quality slider (see above).
+* **1.1.6 to 1.1.15**: new JPEG encoder, faster grey conversion (lookup table), grey RGB565 night image, resolutions QVGA to SVGA, FPS maximum 15 and default 5, heap diagnostics and memory moved to PSRAM, heap measurement lines in the log.
 
 ### Audio
 * Microphone (PDM): DC blocker and diagnostic output.
@@ -83,7 +87,7 @@ Notes:
 * **SD monitor** (`sdMonitor.cpp`): every 30 s a test file is written, synced and read back. After 3 failures in a row, or a hanging access (about 2 min), the board restarts. After such a restart the card is never formatted and `/data` is not deleted. At most 3 restarts in a row, then only a warning.
 
 ### Diagnostics
-* **CPU measurement in the log** (`cpuStats.cpp`): every 10 s a line `CPU-Messung` shows JPEG frames per second, mean and maximum JPEG time, the load of both cores (relative to the quietest 10 s since start), night state, free heap and PSRAM and the WiFi signal strength. It only reads counters and changes no behaviour.
+* **CPU measurement in the log** (`cpuStats.cpp`): every 10 s a line `CPU-Messung` shows JPEG frames per second, mean and maximum JPEG time, the load of both cores (relative to the quietest 10 s since start), night state, free heap and PSRAM and the WiFi signal strength. It only reads counters and changes no behaviour. The line `RAM intern` also shows the largest free block, the minimum since start and the lowest value in the last interval. Further lines: `RAM extern` (PSRAM), `HEAP-Punkt ...` (internal heap at selected places such as audio start, recording start/end and FTP connection), and a task list with stack reserves after 30 s and 3 min. The encoder logs its internal heap use when it is opened.
 
 ### Web interface
 * Modern dark web interface (CSS only, no functional change): top bar with tabs and action buttons, card style settings panels, phone layout (stream first, horizontal icon bar, full width panels), one line status bar at the bottom.
