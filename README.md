@@ -6,6 +6,17 @@ This readme only describes the changes compared to the original. Features, confi
 
 The sketch is in the `ESP32-CAM_MJPEG2SD/` folder. The license of the original (`LICENSE`, AGPL-3.0) still applies.
 
+## Disclaimer
+
+**Use at your own risk.** This is an unofficial community adaptation for the DFRobot ESP32-S3 AI Cam (DFR1154). It is provided as is, without warranty of any kind. The author is not responsible for damage to hardware, SD cards, data loss or any other consequences of using it.
+
+- Not affiliated with DFRobot or with the author of the original project. Your DFRobot warranty may not cover problems caused by custom firmware.
+- Tested only on the DFR1154 board. On other boards the pin settings may not fit and could damage the hardware.
+- The software encoder keeps one CPU core busy and the IR LED is on at night, so the board can get warm. Keep an eye on the temperature, especially in a closed housing or in the sun.
+- The camera writes to the SD card all the time, which wears the card, and a crash during a write can damage the file system. Back up important recordings.
+- This version (like the original) formats the SD card automatically if it cannot be mounted at startup. Format the card as FAT32 yourself and keep a backup.
+- A wrong file during an OTA update can make the board unusable until it is flashed again over USB.
+
 ## Arduino IDE settings
 
 Arduino-ESP32 core 4.0.0. In `ESP32-CAM_MJPEG2SD.h` the define `CAMERA_MODEL_DFRobot_ESP32_S3_AI_CAM` is enabled.
