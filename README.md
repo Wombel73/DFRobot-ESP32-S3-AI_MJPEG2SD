@@ -43,6 +43,17 @@ Arduino-ESP32 core 4.0.0. In `ESP32-CAM_MJPEG2SD.h` the define `CAMERA_MODEL_DFR
 | USB Mode | Hardware CDC and JTAG |
 | Zigbee Mode | Disabled |
 
+## Hardware notes (information from DFRobot support, 24 Dec 2026)
+
+Reply of DFRobot support to a question about the night vision of the DFR1154 (GC2145):
+
+* Documented sensor sensitivity: **visible light and 940 nm infrared**.
+* The onboard IR illumination is switched via **GPIO47**. Maximum power is 75 mW per LED, minimum radiant intensity 5 mW/sr, typical 7 mW/sr.
+* **Not yet confirmed** by DFRobot (escalated, answer pending): emission wavelength and part number of the onboard IR LED, whether an IR filter sits in front of the sensor (position and pass band), the response to 850 nm sources, and whether the filter can be removed or replaced.
+* DFRobot has not tested the effective range of the onboard IR illumination and cannot give an estimate, as it depends on environment, distance and target reflectivity.
+
+Sources named by DFRobot: [product page](https://www.dfrobot.com/product-2899.html), [wiki](https://wiki.dfrobot.com/DFR1154/), [wiki docs](https://wiki.dfrobot.com/dfr1154/docs/21367).
+
 ## Changes compared to the original
 
 ### Camera and board
