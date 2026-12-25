@@ -160,6 +160,7 @@ bool externalPeripheral(byte pinNum, uint32_t outputData = 0);
 esp_err_t extractHeaderVal(httpd_req_t *req, const char* variable, char* value, size_t valueSize);
 esp_err_t extractQueryKeyVal(httpd_req_t *req, char* variable, char* value, size_t valueSize);
 esp_err_t fileHandler(httpd_req_t* req, bool download = false);
+bool sendEmbeddedFile(httpd_req_t* req, const char* path); // Rueckfall aus Flash
 void flush_log(bool andClose = false);
 // SD-Ueberwachung (sdMonitor.cpp)
 void sdMonitorStart();

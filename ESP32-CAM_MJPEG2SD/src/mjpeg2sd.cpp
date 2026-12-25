@@ -23,7 +23,7 @@
 #include "esp_heap_caps.h"
 static bool newJpgEncode(const uint8_t* in, size_t inLen, int w, int h, pixformat_t fmt, int q, uint8_t** jpg, size_t* jpgLen) {
   static jpeg_enc_handle_t enc = NULL;
-  static int lw = 0, lh = 0, lq = 0, lfmt = -1;
+  static int lw = 0, lh = 0, lq = 0, lfmt = -1, lMem = -1; // lMem: Speichermodus beim letzten Open
   static int badW = 0, badH = 0, badFmt = -1; // Kombination, mit der der Encoder nicht arbeitet
   static uint8_t* alignedIn = NULL;
   static size_t alignedInSize = 0;
@@ -36,7 +36,7 @@ static bool newJpgEncode(const uint8_t* in, size_t inLen, int w, int h, pixforma
   else if (fmt == PIXFORMAT_RGB888) jf = JPEG_PIXEL_FORMAT_RGB888;
   else return false;
   if (w == badW && h == badH && (int)fmt == badFmt) return false;
-  if (enc != NULL && w == lw && h == lh && (int)fmt == lfmt && q != lq) {
+  if (enc != NULL && w == lw && h == lh && (int)fmt == lfmt && q != lq && jpgEncMem == lMem) {
     // v1.1.11: nur die Qualitaet aendert sich (Tag/Nacht): ohne Schliessen und Neuoeffnen umstellen, das vermeidet Zersplitterung des Heaps
     if (jpeg_enc_set_quality(enc, q) == JPEG_ERR_OK) {
       lq = q;
@@ -46,7 +46,7 @@ static bool newJpgEncode(const uint8_t* in, size_t inLen, int w, int h, pixforma
       enc = NULL;
     }
   }
-  if (enc == NULL || w != lw || h != lh || q != lq || (int)fmt != lfmt) {
+  if (enc == NULL || w != lw || h != lh || q != lq || (int)fmt != lfmt || jpgEncMem != lMem) {
     if (enc != NULL) { jpeg_enc_close(enc); enc = NULL; }
     jpeg_enc_config_t cfg = DEFAULT_JPEG_ENC_CONFIG();
     cfg.width = w;
@@ -57,7 +57,11 @@ static bool newJpgEncode(const uint8_t* in, size_t inLen, int w, int h, pixforma
     cfg.rotate = JPEG_ROTATE_0D;
     cfg.task_enable = false;
     const uint32_t heapBefore = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    // v1.1.27: Zwei-Kern-Kodierung entfernt (brachte nur ca. 13 % Tempo), Kodierung immer auf einem Kern
+    jpegMemRecStart();
+    lMem = jpgEncMem;
     jpeg_error_t r = jpeg_enc_open(&cfg, &enc);
+    jpegMemReport("Open");
     const uint32_t heapAfterOpen = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     heapMeasure = true; // nach dem ersten kodierten Bild wird noch einmal gemessen
     heapMeasureBefore = heapBefore;
@@ -91,9 +95,18 @@ static bool newJpgEncode(const uint8_t* in, size_t inLen, int w, int h, pixforma
   }
   if (workOut == NULL) return false;
   int outLen = 0;
+  const int64_t encT0 = esp_timer_get_time();
   jpeg_error_t r = jpeg_enc_process(enc, src, (int)inLen, workOut, (int)workOutSize, &outLen);
+  static int64_t encSum = 0;
+  static int encCnt = 0;
+  encSum += esp_timer_get_time() - encT0;
+  if (++encCnt >= 100) { // Messwert zum Vergleichen von 1 und 2 Kernen
+    LOG_INF("esp_new_jpeg: mittlere Kodierzeit %d ms", (int)(encSum / encCnt / 1000));
+    encSum = 0; encCnt = 0;
+  }
   if (heapMeasure && r == JPEG_ERR_OK) {
     heapMeasure = false;
+    jpegMemReport("1. Bild");
     const uint32_t heapNow = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     LOG_INF("esp_new_jpeg: nach dem 1. Bild interner Heap %u (Gesamtverbrauch seit vor Open %d Bytes), groesster Block %u",
       (unsigned)heapNow, (int)heapMeasureBefore - (int)heapNow, (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
@@ -278,7 +291,7 @@ static void rgb565ToGrey565(const uint8_t* src, uint8_t* dst, size_t pixels, uin
 void irApply() {
   if (!irReady) return;
   static int lastState = -1;
-  int on = (irMode == 1 || (irMode == 2 && nightTime)) ? 1 : 0;
+  int on = (irMode == 1 || (irMode == 2 && nightTime && !irProbeOff)) ? 1 : 0; // irProbeOff: Tageslicht-Probe
   if (on != lastState) {
     digitalWrite(DFR_IR_PIN, on);
     lastState = on;
@@ -398,6 +411,7 @@ uint8_t xclkMhz = 20; // camera clock rate MHz
 bool doKeepFrame = false;
 static bool haveSrt = false;
 char camModel[11];
+int preRollSecs = 0; // Vorlauf in Sekunden, 0 = aus (Standard)
 int jpgQualDay = GC_JPEG_QUALITY; // per Regler "JPEG quality" aenderbar
 char camUnsup[200] = ""; // Einstellungen, die der Kameratreiber ablehnt (Komma-getrennt, fuer die Oberflaeche)
 static int siodGpio = SIOD_GPIO_NUM;
@@ -564,6 +578,61 @@ void releaseCapturedFrame(camera_fb_t* frame) {
 
 /**************** capture AVI  ************************/
 
+/************************ Vorlauf (v1.1.20) ************************/
+// Letzte Bilder werden als JPEG-Kopie im PSRAM gehalten (Ringpuffer, nach Alter begrenzt).
+// Beim Start einer Aufnahme werden sie vor dem Ausloeserbild in die AVI geschrieben.
+#define PREROLL_MAX_FRAMES 160
+#define PREROLL_MAX_BYTES (2 * 1024 * 1024)
+struct PreFrame { uint8_t* buf; uint32_t len; uint32_t ts; };
+static PreFrame* preRing = NULL;
+static uint16_t preHead = 0, preCount = 0;
+static size_t preBytes = 0;
+static uint32_t aviPreMs = 0; // Dauer des Vorlaufs der laufenden Aufnahme
+
+static void prePop() {
+  PreFrame& p = preRing[preHead];
+  free(p.buf);
+  p.buf = NULL;
+  preBytes -= p.len;
+  preHead = (preHead + 1) % PREROLL_MAX_FRAMES;
+  preCount--;
+}
+
+static void preClear() {
+  while (preCount) prePop();
+  preHead = 0;
+  preBytes = 0;
+}
+
+static void prePush(camera_fb_t* fb) {
+  if (preRollSecs <= 0 || !psramFound() || fb == NULL || fb->len == 0) {
+    if (preCount) preClear();
+    return;
+  }
+  if (preRing == NULL) {
+    preRing = (PreFrame*)ps_calloc(PREROLL_MAX_FRAMES, sizeof(PreFrame));
+    if (preRing == NULL) return;
+  }
+  const uint32_t now = millis();
+  // zu alte Bilder verwerfen, ausserdem Obergrenzen fuer Anzahl und Speicher einhalten
+  while (preCount && (now - preRing[preHead].ts > (uint32_t)preRollSecs * 1000UL
+                      || preCount >= PREROLL_MAX_FRAMES || preBytes + fb->len > PREROLL_MAX_BYTES)) prePop();
+  uint8_t* copy = (uint8_t*)ps_malloc(fb->len);
+  if (copy == NULL) return;
+  memcpy(copy, fb->buf, fb->len);
+  PreFrame& p = preRing[(preHead + preCount) % PREROLL_MAX_FRAMES];
+  p.buf = copy;
+  p.len = fb->len;
+  p.ts = now;
+  preCount++;
+  preBytes += fb->len;
+}
+
+static uint32_t preSpanMs() {
+  // Alter des aeltesten Bildes
+  return preCount ? millis() - preRing[preHead].ts : 0;
+}
+
 static void openAvi() {
   heapPoint("openAvi Anfang");
   // derive filename from date & time, store in date folder
@@ -578,14 +647,14 @@ static void openAvi() {
   oTime = millis() - oTime;
   LOG_VRB("File opening time: %lums", oTime);
 #if INCLUDE_AUDIO
-  startAudioRecord();
+  startAudioRecord(aviPreMs);
 #endif
   heapPoint("openAvi nach Audio-Start");
 #if INCLUDE_TELEM
   haveSrt = startTelemetry();
 #endif
   // initialisation of counters
-  startTime = millis();
+  startTime = millis() - aviPreMs; // Vorlauf zaehlt zur Videodauer, sonst stimmt die FPS im AVI-Kopf nicht
   frameCnt = fTimeTot = wTimeTot = dTimeTot = vidSize = 0;
   highPoint = AVI_HEADER_LEN; // allot space for AVI header
   prepAviIndex();
@@ -737,11 +806,26 @@ static void saveFrame(camera_fb_t* fb) {
   LOG_VRB("============================");
 }
 
+static void preFlush() {
+  // Vorlauf-Bilder in die gerade geoeffnete AVI schreiben (aelteste zuerst)
+  while (preCount) {
+    if (frameCnt < frameLimit) {
+      camera_fb_t tmp = {};
+      tmp.buf = preRing[preHead].buf;
+      tmp.len = preRing[preHead].len;
+      saveFrame(&tmp);
+    }
+    prePop();
+  }
+  preHead = 0;
+}
+
 static bool closeAvi() {
   // closes the recorded file
   heapPoint("closeAvi Anfang");
   uint32_t vidDuration = millis() - startTime;
   uint32_t vidDurationSecs = lround(vidDuration / 1000.0f);
+  uint32_t liveSecs = lround((vidDuration > aviPreMs ? vidDuration - aviPreMs : 0) / 1000.0f); // Dauer ohne Vorlauf, fuer die Mindestlaenge
   logLine();
   LOG_VRB("Capture time %lu, min seconds: %u ", vidDurationSecs, minSeconds);
 
@@ -785,7 +869,7 @@ static bool closeAvi() {
     mqttPublishPath("record", "off");
   }
 #endif
-  if (vidDurationSecs >= minSeconds) {
+  if (liveSecs >= minSeconds) {
     // name file to include actual dateTime, FPS, duration, and frame count
     int alen = snprintf(aviFileName, FILE_NAME_LEN - 1, "%s_%s_%u_%lu%s%s%s.%s",
                         partName, frameData[fsizePtr].frameSizeStr, actualFPSint, vidDurationSecs,
@@ -852,7 +936,7 @@ static bool closeAvi() {
   vTaskDelay(pdMS_TO_TICKS(50));
   LOG_CMD("#ER"); // notify browser of recording end
   heapPoint("closeAvi Ende");
-  return (vidDurationSecs >= minSeconds) ? true : false;
+  return (liveSecs >= minSeconds) ? true : false;
 }
 
 static bool processFrame() {
@@ -1021,8 +1105,15 @@ static bool processFrame() {
     }
 #endif
     wsAsyncSendJson("ustatus", "\"showRecord\":1");
+    if (preCount && preSpanMs() > (uint32_t)preRollSecs * 1000UL + 1000UL) preClear(); // veraltete Bilder nicht verwenden
+    aviPreMs = preSpanMs(); // Alter des aeltesten Vorlauf-Bildes, 0 = kein Vorlauf
     openAvi();
+    if (preCount) {
+      LOG_INF("Vorlauf: %u Bilder, %lu ms", (unsigned)preCount, (unsigned long)aviPreMs);
+      preFlush();
+    }
   }
+  if (!isCapturingNow && !prevCapture && doRecording) prePush(fb); // ausserhalb einer Aufnahme Vorlauf mitfuehren
 
   if (isCapturingNow) {
     // capture is ongoing
@@ -1320,7 +1411,7 @@ static bool startSDtasks() {
   s->set_framesize(s, camInitFS);
   setFPS(FPS);
   xTaskCreateWithCaps(&playbackTask, "playbackTask", PLAYBACK_STACK_SIZE, NULL, PLAY_PRI, &playbackHandle, STACK_MEM);
-  xTaskCreate(&captureTask, "captureTask", CAPTURE_STACK_SIZE, NULL, CAPTURE_PRI, &captureHandle);
+  xTaskCreatePinnedToCore(&captureTask, "captureTask", CAPTURE_STACK_SIZE, NULL, CAPTURE_PRI, &captureHandle, 1); // v1.1.21: fest auf Kern 1
   if (captureHandle == NULL) {
     // Usually insufficient memory
     snprintf(startupFailure, SF_LEN, STARTUP_FAIL "Insufficient memory, remove optional features");
@@ -1341,6 +1432,7 @@ bool prepRecording() {
   for (int i = 0; i < vidStreams; i++) frameSemaphore[i] = xSemaphoreCreateBinary();
   reloadConfigs(); // apply camera config
   if (!startSDtasks()) return false;
+  LOG_INF("Log auf SD-Karte: %s", sdLog ? "an" : "aus"); // v1.1.27: Hilfe bei der Fehlersuche, wenn kein SD-Log vorhanden ist
 #if INCLUDE_TINYML
   LOG_INF("%sUsing TinyML", mlUse ? "" : "Not ");
 #endif

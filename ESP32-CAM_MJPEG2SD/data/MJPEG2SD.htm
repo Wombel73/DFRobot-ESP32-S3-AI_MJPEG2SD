@@ -1076,6 +1076,8 @@
         border-radius: 8px;
         padding: 0 8px;
       }
+      /* v1.1.19: Zahlenfelder in den Einstellungen (Network/Streaming/Motion/...) waren zu schmal, Werte wie 20000 wurden abgeschnitten */
+      .configGroup td input.configItem[type="number"], input.configItem[type="number"] { width: 7.5em !important; min-width: 7.5em !important; box-sizing: border-box; padding: 0 4px; }
       select, .selectField { height: calc(var(--inputSize) * 1.9); }
       select[size], select[multiple] { height: auto !important; padding: 4px; }
       select[size] option { padding: 4px 8px; border-radius: 6px; }
@@ -1277,6 +1279,22 @@
                         <option value="1">On</option>
                       </select>
                     </div>
+                    <div class="input-group" id="encMem-group">
+                      <label for="encMem">Encoder memory</label>
+                      <select id="encMem" class="selectField" title="Where the JPEG encoder keeps its work buffers. PSRAM saves internal RAM but encoding gets slower. Applies when the encoder is reopened (change resolution or restart)">
+                        <option value="0" selected="selected">Internal RAM (default)</option>
+                        <option value="1">Large buffers in PSRAM</option>
+                      </select>
+                    </div>
+                    <div class="input-group" id="dayProbe-group">
+                      <label for="dayProbe">Daylight probe at night</label>
+                      <select id="dayProbe" class="selectField" title="At night the IR LED is switched off briefly (about 7 s) every few minutes to measure the real daylight, so the camera switches to day earlier in the morning. Not while recording.">
+                        <option value="0">Off</option>
+                        <option value="2">Every 2 min</option>
+                        <option value="5" selected="selected">Every 5 min</option>
+                        <option value="10">Every 10 min</option>
+                      </select>
+                    </div>
                   </div>
                   <div class="input-group" id="fps-group">
                       <label for="fps">FPS</label>
@@ -1298,14 +1316,6 @@
                     <label for="ampVol">Amplifier Volume</label>
                     <input title="Set amplifier volume" type="range" id="ampVol" min="0" max="10" value="0">
                   </div>
-                  <div class="input-group" id="CamTilt-group">
-                    <label for="camTilt">Camera Tilt</label>
-                    <input class="local" title="Set camera tilt angle" type="range" id="camTilt" min="0" max="180" value="90">
-                  </div>
-                  <div class="input-group" id="CamPan-group">
-                    <label for="camPan">Camera Pan</label>
-                    <input class="local" title="Set camera pan angle" type="range" id="camPan" min="0" max="180" value="90">
-                  </div>
                   <div class="input-group" id="lamp-group">
                     <label for="lampLevel">Lamp</label>
                      <input title="Control onboard lamp led brightness" type="range" id="lampLevel" min="0" max="4" value="0">
@@ -1318,6 +1328,14 @@
                 <label for="settings-cb" class="nav-toggle">📺&nbsp;&nbsp;Picture Settings&nbsp;&nbsp;</label>
                 <div class='addButtons'></div>
                 <div>
+                  <div class="input-group" id="CamTilt-group">
+                    <label for="camTilt">Camera Tilt</label>
+                    <input class="local" title="Set camera tilt angle" type="range" id="camTilt" min="0" max="180" value="90">
+                  </div>
+                  <div class="input-group" id="CamPan-group">
+                    <label for="camPan">Camera Pan</label>
+                    <input class="local" title="Set camera pan angle" type="range" id="camPan" min="0" max="180" value="90">
+                  </div>
                   <div class="input-group" id="xclk-group">
                       <label for="xclkMhz">Clock MHz</label>
                       <div class="text">

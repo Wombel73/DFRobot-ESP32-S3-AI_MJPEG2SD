@@ -88,6 +88,9 @@ static void cpuStatsTask(void*) {
       load[c] = 100 - (uint32_t)(((uint64_t)d[c] * 100) / maxIdle[c]);
     }
     uint32_t n = jpgCount, sum = jpgSumUs, mx = jpgMaxUs;
+    // v1.1.19: Last Kern 1 aus der Kodierzeit (Bilder x mittlere Zeit) statt aus dem Leerlaufzaehler, der bei Aufnahme falsche 0 % lieferte
+    load[1] = sum / (CPU_STATS_MS * 10);
+    if (load[1] > 100) load[1] = 100;
     uint32_t cn = convCount, cs = convSumUs;
     jpgCount = 0; jpgSumUs = 0; jpgMaxUs = 0; convCount = 0; convSumUs = 0;
     int rssi = WiFi.status() == WL_CONNECTED ? WiFi.RSSI() : 0;

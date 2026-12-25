@@ -501,11 +501,15 @@ void browserMicInput(uint8_t* wsMsg, size_t wsMsgLen) {
   if (!micRem || wsMsgLen < sizeof(int16_t) || wsMsgLen > MAX_PAYLOAD_LEN) return;
   if (!ampUse && !spkrRem) return;
   if (pttRing == NULL) {
-    pttRing = xRingbufferCreate(PTT_RING_BYTES, RINGBUF_TYPE_BYTEBUF);
+    heapPoint("PTT-Puffer vor Anlegen");
+    // v1.1.22: Ringpuffer (24 KB) zuerst im PSRAM, internes RAM nur als Rueckfall
+    if (psramFound()) pttRing = xRingbufferCreateWithCaps(PTT_RING_BYTES, RINGBUF_TYPE_BYTEBUF, MALLOC_CAP_SPIRAM);
+    if (pttRing == NULL) pttRing = xRingbufferCreate(PTT_RING_BYTES, RINGBUF_TYPE_BYTEBUF);
     // Playback staging buffer is CPU-copied and is not an I2S DMA buffer.
     // Prefer PSRAM so talk-back does not consume scarce internal DRAM.
     pttPlayBuf = psramFound() ? (int16_t*)ps_malloc(PTT_CHUNK_BYTES) : NULL;
     if (pttPlayBuf == NULL) pttPlayBuf = (int16_t*)malloc(PTT_CHUNK_BYTES);
+    heapPoint("PTT-Puffer nach Anlegen");
   }
   if (pttRing == NULL || pttPlayBuf == NULL) return;
   if (pttPlayHandle == NULL) {
@@ -520,7 +524,7 @@ void browserMicInput(uint8_t* wsMsg, size_t wsMsgLen) {
   }
 }
 
-void startAudioRecord() {
+void startAudioRecord(uint32_t silenceMs) {
   // called from openAvi() in mjpeg2sd.cpp
   // start audio recording and write recorded audio to SD card as WAV file 
   // combined into AVI file as PCM channel on FTP upload or browser download
@@ -528,8 +532,21 @@ void startAudioRecord() {
   if (micUse && micGain) {
       wavFile = STORAGE.open(WAVTEMP, FILE_WRITE);
       wavFile.write(wavHeader, WAV_HDR_LEN); 
-      micRecording = true;
       totalSamples = 0;
+      if (silenceMs) {
+        // v1.1.20: Vorlauf im Video, Ton davor als Stille, damit Bild und Ton zueinander passen
+        // geschrieben bevor micRecording gesetzt wird, damit camActions() nicht gleichzeitig in die Datei schreibt
+        uint8_t zeros[256] = {0};
+        uint32_t samples = (uint32_t)(((uint64_t)SAMPLE_RATE * silenceMs) / 1000);
+        uint32_t left = samples * sampleWidth;
+        while (left) {
+          size_t n = left > sizeof(zeros) ? sizeof(zeros) : left;
+          wavFile.write(zeros, n);
+          left -= n;
+        }
+        totalSamples = samples;
+      }
+      micRecording = true;
   } else {
     micRecording = false;
     LOG_WRN("No ESP mic defined or mic is off");

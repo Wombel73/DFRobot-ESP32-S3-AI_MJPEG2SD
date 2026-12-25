@@ -75,6 +75,8 @@ esp_err_t fileHandler(httpd_req_t* req, bool download) {
   if (!strcmp(inFileName, LOG_FILE_PATH)) flush_log(false);
   File df = STORAGE.open(inFileName);
   if (!df) {
+    // Rueckfall: Web-Dateien aus dem Flash, damit die Oberflaeche auch bei SD-Problemen erreichbar bleibt
+    if (!download && sendEmbeddedFile(req, inFileName)) return ESP_OK;
     LOG_WRN("File does not exist or cannot be opened: %s", inFileName);
     httpd_resp_send_404(req);
     return ESP_FAIL;
@@ -82,6 +84,7 @@ esp_err_t fileHandler(httpd_req_t* req, bool download) {
   if (!df.size()) {
     // file is empty
     df.close();
+    if (!download && sendEmbeddedFile(req, inFileName)) return ESP_OK;
     httpd_resp_sendstr(req, NULL);
     return ESP_OK;
   }

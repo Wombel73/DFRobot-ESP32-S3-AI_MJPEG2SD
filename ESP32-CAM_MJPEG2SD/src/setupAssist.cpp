@@ -154,6 +154,28 @@ static const EmbeddedFile embeddedFiles[] = {
 #endif
 };
 
+bool sendEmbeddedFile(httpd_req_t* req, const char* path) {
+  // Rueckfall: Webseite bzw. common.js direkt aus dem Flash ausliefern, wenn die Datei auf der SD-Karte
+  // fehlt oder nicht lesbar ist. Kein Heap noetig, die Daten werden aus dem Flash gesendet.
+  for (const EmbeddedFile& ef : embeddedFiles) {
+    if (strcmp(ef.path, path)) continue;
+    const char* ext = strrchr(path, '.');
+    httpd_resp_set_type(req, (ext && !strcmp(ext, ".js")) ? "text/javascript" : "text/html");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-cache");
+    size_t pos = 0;
+    while (pos < ef.len) {
+      size_t n = ef.len - pos;
+      if (n > 4096) n = 4096;
+      if (httpd_resp_send_chunk(req, (const char*)(ef.data + pos), n) != ESP_OK) return false;
+      pos += n;
+    }
+    httpd_resp_send_chunk(req, NULL, 0);
+    LOG_WRN("%s nicht auf SD-Karte lesbar, aus Flash ausgeliefert", path);
+    return true;
+  }
+  return false;
+}
+
 static bool sameAsEmbedded(const EmbeddedFile& ef) {
   // true if file on storage has identical content to flash copy
   File f = STORAGE.open(ef.path, FILE_READ);
@@ -226,9 +248,11 @@ static bool checkFilePresent(const char* filePath) {
   if (STORAGE.exists(filePath)) {
     // if file exists but is empty, delete it to allow re-download
     File f = STORAGE.open(filePath, FILE_READ);
-    size_t fSize = f.size();
-    f.close();
-    if (!fSize) STORAGE.remove(filePath);
+    if (f) { // nur loeschen, wenn die Datei lesbar ist und wirklich leer; bei Lesefehler nichts loeschen
+      size_t fSize = f.size();
+      f.close();
+      if (!fSize) STORAGE.remove(filePath);
+    }
   }
   return STORAGE.exists(filePath);
 }
@@ -253,7 +277,8 @@ void checkDataFiles() {
   if (abandonDL) dataFilesChecked = true;
   else {
     bool res = true;
-    if (GITHUB_PATH[0]) { 
+    // lokale Aenderung: kein Download von GitHub mehr (waere die falsche Version); fehlende Dateien liefert der Webserver aus dem Flash
+    if (GITHUB_PATH[0] && false) {
       res = checkFilePresent(COMMON_JS_PATH);
       if (res) res = checkFilePresent(INDEX_PAGE_PATH);
       if (!res) {

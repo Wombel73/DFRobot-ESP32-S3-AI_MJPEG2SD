@@ -24,7 +24,7 @@
 // Storage settings
 int sdMinCardFreeSpace = 100; // Minimum amount of card free Megabytes before sdFreeSpaceMode action is enabled
 int sdFreeSpaceMode = 1; // 0 - No Check, 1 - Delete oldest dir, 2 - Upload oldest dir to FTP/HFS and then delete on SD 
-bool formatIfMountFailed = true; // Auto format the file system if mount failed. Set to false to not auto format.
+bool formatIfMountFailed = false; // lokale Aenderung (v1.1.25): nie automatisch formatieren (Original: true). Die Web-Option wird erst nach dem ersten Einbinden geladen und konnte ein Formatieren nicht verhindern.
 static bool use1bitMode = true;
 #if (!CONFIG_IDF_TARGET_ESP32C3 && !CONFIG_IDF_TARGET_ESP32S2)
 // DFR1154: 40 MHz fuehrte zu sporadischen SD-Fehlern (Config speichern, Dateien oeffnen) -> 20 MHz

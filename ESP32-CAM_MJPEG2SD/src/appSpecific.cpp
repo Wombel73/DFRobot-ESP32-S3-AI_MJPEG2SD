@@ -140,6 +140,10 @@ bool updateAppStatus(const char* variable, const char* value, bool fromUser) {
     case murmur3_32("moveStopSecs"):
       moveStopSecs = intVal;
       break;
+    case murmur3_32("preRoll"):
+      // v1.1.20: Vorlauf in Sekunden (0 = aus), Bilder vor dem Ausloeser werden mit aufgezeichnet
+      preRollSecs = intVal < 0 ? 0 : (intVal > 10 ? 10 : intVal);
+      break;
     case murmur3_32("maxFrames"):
       maxFrames = intVal > 0 ? intVal : maxFrames;
       break;
@@ -573,6 +577,12 @@ bool updateAppStatus(const char* variable, const char* value, bool fromUser) {
       break;
     case murmur3_32("nightEnh"):
       nightEnh = intVal;
+      break;
+    case murmur3_32("encMem"):
+      jpgEncMem = intVal < 0 ? 0 : (intVal > 1 ? 1 : intVal); // wirkt beim naechsten Oeffnen des Encoders
+      break;
+    case murmur3_32("dayProbe"):
+      dayProbeMin = intVal < 0 ? 0 : (intVal > 60 ? 60 : intVal);
       break;
     case murmur3_32("nightMotion"):
       nightMotion = intVal;
@@ -1459,6 +1469,7 @@ maxFrames~20000~1~N~Max frames in recording
 dashCamOn~0~98~~na
 moveStartChecks~5~1~N~Checks per second for start motion
 moveStopSecs~2~1~N~Non movement to stop recording (secs)
+preRoll~0~1~N~Pre-roll before motion (secs, 0 = off, max 10)
 detectMotionFrames~5~1~N~Num changed frames to start motion
 detectNightFrames~10~1~N~Min dark frames to indicate night
 detectNumBands~10~1~N~Total num of detection bands
@@ -1485,6 +1496,8 @@ bwMode~2~98~~na
 nightEnh~1~98~~na
 nightFPS~4~98~~na
 nightMotion~0~98~~na
+encMem~0~98~~na
+dayProbe~5~98~~na
 SVactive~0~3~C~Enable servo use
 pirPin~~3~N~Pin used for PIR
 lampPin~~3~N~Pin used for Lamp

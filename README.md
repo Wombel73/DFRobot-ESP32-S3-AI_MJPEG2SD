@@ -14,7 +14,7 @@ The sketch is in the `ESP32-CAM_MJPEG2SD/` folder. The license of the original (
 - Tested only on the DFR1154 board. On other boards the pin settings may not fit and could damage the hardware.
 - The software encoder keeps one CPU core busy and the IR LED is on at night, so the board can get warm. Keep an eye on the temperature, especially in a closed housing or in the sun.
 - The camera writes to the SD card all the time, which wears the card, and a crash during a write can damage the file system. Back up important recordings.
-- This version (like the original) formats the SD card automatically if it cannot be mounted at startup. Format the card as FAT32 yourself and keep a backup.
+- Unlike the original, this version never formats the SD card automatically if it cannot be mounted (`formatIfMountFailed` is off by default since 1.1.25). Format the card as FAT32 yourself and keep a backup.
 - A wrong file during an OTA update can make the board unusable until it is flashed again over USB.
 
 ## Arduino IDE settings
@@ -64,6 +64,11 @@ Sources named by DFRobot: [product page](https://www.dfrobot.com/product-2899.ht
 * **JPEG quality** (new slider, 10 to 95, default 55): quality of the software encoder. The night image uses 10 less. The original *Quality* slider has no effect with this sensor and is hidden.
 * **New JPEG encoder** (`esp_new_jpeg`, see above) instead of `fmt2jpg`: much faster. One encoder is used for day and night; the quality is switched without reopening it, which keeps the internal heap from fragmenting. If the encoder cannot be opened, the firmware falls back to `fmt2jpg`.
 * The IR LED is only switched on when night is detected.
+* **Daylight probe at night** (`dayProbe`, default every 5 minutes, 0 = off; since 1.1.26): at night the IR LED is switched off briefly (about 7 s) so the real daylight can be measured, because the IR light makes the image look bright. If the brightness without IR is above the day threshold, the camera switches back to day. The night state has to be stable for 2 minutes before it changes, which avoids flipping back and forth at dusk. The log lines `Tageslicht-Probe` and `Helligkeit` show the measured values. Tested over a night (16.5 h, probe every 5 min): the camera stayed in night mode until the morning light was bright enough.
+* **Pre-roll** (`preRoll`, seconds before the trigger, 0 = off, max 10; since 1.1.20): frames from before the motion are recorded as well. The audio before the trigger is filled with silence so picture and sound stay in sync. The ring buffer (24 KB) is in PSRAM.
+* **Encoder memory** (`encMem`): *Internal RAM (default)* is the behaviour of the library. *Large buffers in PSRAM* puts the encoder buffers of 4 KB and more into PSRAM (`src/jpegMem.cpp`). Measured at SVGA: internal RAM about 190 ms per frame and about 31 KB internal heap free; PSRAM about 310 ms per frame and about 110 KB free. Applies when the encoder is reopened (change resolution or restart).
+* **Web files from flash:** if `common.js` or `MJPEG2SD.htm` are missing on the SD card, they are served from the firmware (since 1.1.23).
+* **Camera Tilt/Pan** sliders moved from Camera Control to the top of Picture Settings (1.1.27).
 * **Black/white at night:** new setting `bwMode` (Off / Always / Night only, default Night only). When active, the frame is reduced to luma (as grey RGB565 data) and encoded as a neutral grey JPEG. This removes colour noise and false colours under IR light. It is deliberately a normal 3-component JPEG, because the decoder used by motion detection cannot read single-component (grayscale) JPEGs. Uses the existing night detection (Night Switch).
 * **Night enhancement** (`nightEnh`): applies to the black/white image. *Auto levels* stretches the used brightness range and lifts mid tones, *Levels + denoise* additionally averages static image areas over several frames (motion adaptive, moving objects are not smeared). Black/white, Night enhancement and Night FPS limit are set in the Camera Control panel next to Resolution.
 * **Night motion detection** (`nightMotion`, default Off): switch next to Night FPS limit. Off = no motion detection at night as in the original, On = motion is also detected at night.
@@ -79,13 +84,17 @@ The JPEG encoding is done in software on core 1 (capture task), so core 1 is the
 | SVGA | about 200 ms (3 to 3.5 fps, core 1 at 90 to 97 %) | about 280 to 340 ms, of which about 90 to 150 ms is the grey conversion; with Night FPS limit 2 core 1 is at about 55 to 78 % |
 
 Notes:
-* The grey conversion at night is done serially before encoding and is now the largest single part at night. Core 0 stays mostly idle (about 10 to 20 %). Using both cores for encoding is not part of this release.
-* **Internal heap is scarce.** The encoder takes about **85 KB** of internal RAM when it is opened at SVGA. With Wi-Fi, web server, audio and SD card running, about **25 to 31 KB** of internal heap are free in idle. Short peaks: starting the audio takes about 9 KB, an open browser stream about 8 KB, starting a recording with audio about 9 KB. Recording, audio and FTP upload at the same time have brought the free heap down to a few KB. For more headroom use VGA.
+* The grey conversion at night is done serially before encoding and is now the largest single part at night. Core 0 stays mostly idle (about 10 to 20 %). Encoding on both cores was tried: only about 13 % faster, so it was removed again in 1.1.27.
+* **Internal heap is scarce.** The encoder takes about **85 KB** of internal RAM when it is opened at SVGA. With Wi-Fi, web server, audio and SD card running, about **25 to 31 KB** of internal heap are free in idle (with *Encoder memory* set to PSRAM about **110 KB**, at the price of slower encoding). Short peaks: starting the audio takes about 9 KB, an open browser stream about 8 KB, starting a recording with audio about 9 KB. Recording, audio and FTP upload at the same time have brought the free heap down to a few KB. For more headroom use VGA.
 * To save internal RAM the following moved to PSRAM: stack of the CPU statistics task, two audio buffers, the talk-back playback buffer, the websocket buffer and the web server chunk buffer (4 KB, since 1.1.18). How much each of these saves was not measured separately.
 * The own IR LED of the board (setting *IR LED*, GPIO 47) lights only a short distance. Measured with the log line `IR LED adds x % light`: about 31 % at close range, about 1 % at larger distance. The sensor reacts to visible light and 940 nm; a 850 nm IR illuminator does not help noticeably.
 
 ### Version
 * This adaptation has its own version number `FORK_VER` (in `src/appGlobals.h`), independent of the original `APP_VER`. It is shown in the footer of the web page as `DFR x.y.z (s60 10.10.4)` and in the boot log. Increase it with every release.
+* **1.1.27**: dual-core encoding removed, *Encoder memory* only has the two modes (internal / large buffers in PSRAM), Tilt/Pan sliders moved, log line whether logging to SD is on. Ran 16.5 h overnight without a restart.
+* **1.1.26**: daylight probe at night, night state must be stable for 2 minutes, measured values in the log. Ran 15 h without a restart.
+* **1.1.25**: SD card is never formatted automatically.
+* **1.1.19 to 1.1.24**: pre-roll, flash fallback for web files, encoder memory option, CPU load of core 1 calculated from the encoding time.
 * **1.1.18**: web server chunk buffer in PSRAM (saves 4 KB internal heap).
 * **1.1.17**: fixes a problem of 1.1.16 (repeated crashes, no live stream, no SD log). Probable cause: the config table was limited to 230 entries (`MAX_CONFIGS`), the new JPEG quality setting made it 231, so one entry was dropped. After the change the camera ran stable. The limit is now 260. Check this value whenever a setting is added.
 * **1.1.16**: JPEG quality slider (see above).

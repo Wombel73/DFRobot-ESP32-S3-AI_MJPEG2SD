@@ -31,9 +31,15 @@
 #define GC_FS_ALLOWED(fs) ((fs) == FRAMESIZE_QVGA || (fs) == FRAMESIZE_HVGA || (fs) == FRAMESIZE_VGA || (fs) == FRAMESIZE_SVGA)
 #define DEFAULT_FPS 5                // Standard-FPS bei jedem Aufloesungswechsel
 #define MAX_FPS 15                  // hoechste einstellbare FPS (Slider und Firmware)
-#define FORK_VER "1.1.18"       // Version dieser DFRobot-Anpassung (bei jeder Auslieferung erhoehen)
-#define CFG_VER 55 // to determine if newer data files need to be loaded
+#define FORK_VER "1.1.27-test"       // Version dieser DFRobot-Anpassung (bei jeder Auslieferung erhoehen)
+#define CFG_VER 61 // to determine if newer data files need to be loaded
 extern char camUnsup[200];
+extern int preRollSecs; // Vorlauf vor Bewegung in Sekunden, 0 = aus
+extern int dayProbeMin; // Tageslicht-Probe bei Nacht: Abstand in Minuten, 0 = aus
+extern bool irProbeOff; // IR-LED fuer die Probe kurz aus
+extern int jpgEncMem; // Encoder-Puffer: 0 = intern wie Bibliothek, 1 = grosse im PSRAM
+void jpegMemRecStart();
+void jpegMemReport(const char* tag);
 extern int jpgQualDay; // JPEG-Qualitaet Tag (Regler), Nacht = 10 weniger
 #define NO_WIFI_SLEEP // TESTBUILD: WLAN-Modem-Sleep aus (WiFi.setSleep(false)), fuer Ping-Test
 
@@ -271,7 +277,7 @@ void setSteering(int steerVal);
 void setStepperPin(uint8_t pinNum, uint8_t pinPos);
 void setStickTimer(bool restartTimer, uint32_t interval = 0);
 bool shareI2C(int sdaShare, int sclShare);
-void startAudioRecord();
+void startAudioRecord(uint32_t silenceMs = 0);
 void startHeartbeat();
 void startSustainTasks();
 bool startTelemetry();

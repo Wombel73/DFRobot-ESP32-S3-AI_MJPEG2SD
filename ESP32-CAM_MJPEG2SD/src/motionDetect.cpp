@@ -49,6 +49,8 @@ float mlProbability = 0.8f; // minimum probability (0.0 - 1.0) for positive clas
 
 uint8_t lightLevel; // Current ambient light level 
 uint8_t nightSwitch = 20; // initial white level % for night/day switching
+int dayProbeMin = 5; // v1.1.26: Abstand der Tageslicht-Probe bei Nacht in Minuten, 0 = aus
+bool irProbeOff = false; // true: IR-LED fuer die Tageslicht-Probe kurz aus
 float motionVal = 8.0f; // initial motion sensitivity setting
 uint8_t* motionJpeg = nullptr;
 size_t motionJpegLen = 0;
@@ -89,8 +91,41 @@ bool isNight(uint8_t nightSwitch) {
   static uint16_t nightCnt = 0;
   static uint32_t lastChange = 0;
   const uint32_t IR_SETTLE_MS = 4000;   // Zeit bis die Belichtung nach dem Einschalten der IR-LED eingeschwungen ist
-  const uint32_t MIN_DWELL_MS = 30000;  // Mindestdauer eines Zustands (verhindert schnelles Hin- und Herschalten)
+  const uint32_t MIN_DWELL_MS = 120000; // Mindestdauer eines Zustands (v1.1.26: 2 min statt 30 s, verhindert Hin- und Herschalten in der Daemmerung)
+  const uint32_t PROBE_SETTLE_MS = 7000; // so lange bleibt die IR-LED fuer die Tageslicht-Probe aus, bis gemessen wird
+  static uint32_t lastProbe = 0;
+  static uint32_t probeStart = 0;
+  static uint32_t lastLogMs = 0;
   const uint8_t DAY_MARGIN = 3;         // Hysterese in % fuer den Wechsel zurueck auf Tag
+
+  // v1.1.26: Tageslicht-Probe. Nachts ist das Bild durch die IR-LED hell, und der gelernte Zuwachs (irLightDelta) ist unsicher.
+  // Darum wird die LED alle dayProbeMin Minuten kurz ausgeschaltet und das echte Umgebungslicht gemessen.
+  if (irProbeOff) {
+    if (isCapturing.load(std::memory_order_relaxed) || !nightTime || irMode != 2) { irProbeOff = false; lastProbe = millis(); return nightTime; } // abbrechen
+    if (!irLedOn) {
+      if (millis() - probeStart >= PROBE_SETTLE_MS) {
+        const uint8_t raw = lightLevel;
+        irProbeOff = false;
+        lastProbe = millis();
+        if (raw > nightSwitch + DAY_MARGIN) {
+          nightTime = false;
+          nightCnt = 0;
+          lastChange = millis();
+          LOG_INF("Tageslicht-Probe: Helligkeit %u%% (Tag ab >%u%%) -> Day time", (unsigned)raw, (unsigned)(nightSwitch + DAY_MARGIN));
+        } else LOG_INF("Tageslicht-Probe: Helligkeit %u%% (Tag ab >%u%%) -> bleibt Nacht", (unsigned)raw, (unsigned)(nightSwitch + DAY_MARGIN));
+      }
+    } else if (millis() - probeStart > 4000) { irProbeOff = false; lastProbe = millis(); } // LED ging nicht aus: abbrechen
+    return nightTime;
+  }
+  if (nightTime && dayProbeMin > 0 && irMode == 2 && irLedOn && !irDeltaPending && !isCapturing.load(std::memory_order_relaxed)) {
+    const uint32_t ref = lastChange > lastProbe ? lastChange : lastProbe;
+    if (millis() - ref >= (uint32_t)dayProbeMin * 60000UL) {
+      irProbeOff = true;
+      probeStart = millis();
+      LOG_INF("Tageslicht-Probe: IR-LED kurz aus");
+      return nightTime;
+    }
+  }
 
   uint8_t light = lightLevel;
   if (irLedOn) {
@@ -104,6 +139,10 @@ bool isNight(uint8_t nightSwitch) {
     light = lightLevel > irLightDelta ? lightLevel - irLightDelta : 0;
   }
 
+  if (nightTime && millis() - lastLogMs >= 10000) { // v1.1.26: Messwerte zur Nachtumschaltung ins Log
+    lastLogMs = millis();
+    LOG_INF("Helligkeit: roh %u%%, IR-Abzug %u%%, netto %u%% (Tag ab >%u%%)", (unsigned)lightLevel, (unsigned)(irLedOn ? irLightDelta : 0), (unsigned)light, (unsigned)(nightSwitch + DAY_MARGIN));
+  }
   bool dwellOk = (lastChange == 0) || (millis() - lastChange >= MIN_DWELL_MS);
   if (nightTime) {
     if (light > nightSwitch + DAY_MARGIN) {
